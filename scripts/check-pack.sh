@@ -51,6 +51,9 @@ for (const name of ['cli', 'query']) {
 const duckdb = JSON.parse(read('query')).dependencies?.['@duckdb/node-api'];
 if (duckdb !== '1.5.6-r.2') fail(`expected query @duckdb/node-api 1.5.6-r.2 (exact), found ${duckdb}`);
 
+const s3 = JSON.parse(read('engine')).dependencies?.['@aws-sdk/client-s3'];
+if (s3 !== '3.1168.0') fail(`expected engine @aws-sdk/client-s3 3.1168.0 (exact), found ${s3}`);
+
 for (const name of ['engine', 'cli']) {
   if (read(name).includes('@duckdb/')) fail(`packed ${name} package.json mentions @duckdb/`);
 }

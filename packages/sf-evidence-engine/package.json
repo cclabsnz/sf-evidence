@@ -56,7 +56,8 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@cclabsnz/sf-core": "^0.3.0"
+    "@aws-sdk/client-s3": "3.1168.0",
+    "@cclabsnz/sf-core": "^0.13.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.1",

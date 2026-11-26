@@ -60,7 +60,7 @@
     "@salesforce/sf-plugins-core": "^13"
   },
   "devDependencies": {
-    "@cclabsnz/sf-core": "^0.3.0",
+    "@cclabsnz/sf-core": "^0.13.0",
     "@jest/globals": "^30.4.1",
     "@swc/core": "^1.15.47",
     "@swc/jest": "^0.2.39",

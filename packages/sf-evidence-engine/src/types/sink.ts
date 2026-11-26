@@ -27,6 +27,8 @@ export interface SinkDescription {
   location: string;
   /** Human-readable qualifier about the destination, for display only. Never a secret. */
   note?: string;
+  /** The network endpoint URL of a remote sink; `explain` lists its host under NETWORK DESTINATIONS. */
+  endpoint?: string;
   /** Where the credential comes from, e.g. "sf CLI session" or "AWS SDK default chain". */
   credentialSource: string;
   anchors: AnchorKind[];

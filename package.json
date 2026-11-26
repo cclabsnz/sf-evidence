@@ -10,7 +10,8 @@
   },
   "pnpm": {
     "overrides": {
-      "@cclabsnz/sf-core": "link:../../sf-core"
+      "@cclabsnz/sf-core": "file:../../sf-core",
+      "@aws-sdk/client-s3": "3.1168.0"
     }
   }
 }

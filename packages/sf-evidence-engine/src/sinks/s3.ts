@@ -1,8 +1,8 @@
 import { BucketMissingError } from '@cclabsnz/sf-core/storage';
 import type { ObjectStore, S3Endpoint, S3Location } from '@cclabsnz/sf-core/storage';
-import { manifestPath, headPath, orgPrefix, parseOrgDir, stateFilePath, CHAIN_DIR } from './layout.js';
 import { manifestHash } from '../chain/manifestBuilder.js';
-import { toIsoMs } from '../lib/time.js';
+import { manifestPath, headPath, orgPrefix, parseOrgDir, stateFilePath, CHAIN_DIR } from './layout.js';
+import { MANIFEST_FILE_RE, buildHead, seqClaimedError, serializeManifest } from './artifacts.js';
 import type { ChainHead, Manifest } from '../types/manifest.js';
 import type {
   OrphanFile,
@@ -13,8 +13,6 @@ import type {
   SinkDescription,
   SinkId,
 } from '../types/sink.js';
-
-const MANIFEST_RE = /^\d{8}\.manifest\.json$/;
 
 /**
  * Object-store sink for AWS S3 and S3-compatible services (R2, MinIO). The archive lives under
@@ -109,13 +107,22 @@ export class S3Sink implements Sink {
     } catch (err) {
       if (err instanceof BucketMissingError) {
         const b = this.location.bucket;
-        const create = this.endpoint.endpoint.includes('.r2.cloudflarestorage.com')
+        const create = this.isR2()
           ? `npx wrangler r2 bucket create ${b}`
           : `aws s3 mb s3://${b}`;
         // C5: we verify and instruct; we never provision.
         throw new Error(`Bucket does not exist: ${b}\nCreate it yourself and re-run:  ${create}`);
       }
       throw err;
+    }
+  }
+
+  /** By parsed hostname, so `x.r2.cloudflarestorage.com.example.com` is not mistaken for R2. */
+  private isR2(): boolean {
+    try {
+      return new URL(this.endpoint.endpoint).hostname.endsWith('.r2.cloudflarestorage.com');
+    } catch {
+      return false;
     }
   }
 
@@ -132,7 +139,7 @@ export class S3Sink implements Sink {
     const seqs: number[] = [];
     for (const { key } of await this.listAll(this.key(dir))) {
       const name = key.slice(this.key(dir).length);
-      if (MANIFEST_RE.test(name)) seqs.push(Number.parseInt(name.slice(0, 8), 10));
+      if (MANIFEST_FILE_RE.test(name)) seqs.push(Number.parseInt(name.slice(0, 8), 10));
     }
     return seqs.sort((a, b) => a - b);
   }
@@ -160,7 +167,7 @@ export class S3Sink implements Sink {
     for (const { key, size } of await this.listAll(base)) {
       const relPath = key.slice(this.key('').length);
       // `_chain` and `_state` are underscore-prefixed, so this skip is trivial (as in LocalSink).
-      if (relPath.split('/')[1]?.startsWith('_')) continue;
+      if (relPath.split('/').slice(1, -1).some((seg) => seg.startsWith('_'))) continue;
       if (!relPath.endsWith('.ndjson') || referenced.has(relPath)) continue;
       orphans.push({ relPath, bytes: size });
     }
@@ -170,13 +177,13 @@ export class S3Sink implements Sink {
   public async putBatch(batch: PreparedBatch): Promise<PutOutcome> {
     const store = await this.objects();
     const mPath = manifestPath(batch.orgId, batch.manifest.seq);
-    const manifestBytes = Buffer.from(JSON.stringify(batch.manifest, null, 2) + '\n', 'utf8');
+    const manifestBytes = serializeManifest(batch.manifest);
 
     // Cheap fast path only. The create-only PUT below is the real guard; this just avoids
     // uploading record files for a sequence that is plainly taken by a different manifest.
     const existing = await store.get(this.key(mPath));
     if (existing !== null && !existing.equals(manifestBytes)) {
-      throw this.seqClaimedError(batch.manifest.seq, batch.orgId);
+      throw seqClaimedError(batch.manifest.seq, batch.orgId);
     }
 
     // Invariant S1 — record files first.
@@ -191,22 +198,19 @@ export class S3Sink implements Sink {
       // committed but whose response was lost, so a retry carries on to head. Anything else is
       // another run's manifest. A thrown error, even a 409 conflict, is a write failure.
       const current = await store.get(this.key(mPath));
-      if (current === null || !current.equals(manifestBytes)) {
-        throw this.seqClaimedError(batch.manifest.seq, batch.orgId);
+      if (current === null) {
+        throw new Error(
+          `Manifest sequence ${batch.manifest.seq} for org ${batch.orgId} was refused as already ` +
+            'existing, but the object could not be read back. Re-run collect.',
+        );
+      }
+      if (!current.equals(manifestBytes)) {
+        throw seqClaimedError(batch.manifest.seq, batch.orgId);
       }
     }
 
     // Then, last of all, the head pointer.
-    const head: ChainHead = {
-      seq: batch.manifest.seq,
-      manifest_hash: hash,
-      updated_at: toIsoMs(new Date()),
-    };
-    await store.put(
-      this.key(headPath(batch.orgId)),
-      Buffer.from(JSON.stringify(head, null, 2) + '\n', 'utf8'),
-      'application/json',
-    );
+    await store.put(this.key(headPath(batch.orgId)), buildHead(batch.manifest).bytes, 'application/json');
 
     return { written: true, manifestSeq: batch.manifest.seq, manifestHash: hash };
   }
@@ -255,13 +259,6 @@ export class S3Sink implements Sink {
   private async readJson<T>(relPath: string): Promise<T | null> {
     const bytes = await (await this.objects()).get(this.key(relPath));
     return bytes === null ? null : (JSON.parse(bytes.toString('utf8')) as T);
-  }
-
-  private seqClaimedError(seq: number, orgId: string): Error {
-    return new Error(
-      `Manifest sequence ${seq} already exists for org ${orgId}. ` +
-        'Another run may have claimed it; re-read head and retry.',
-    );
   }
 }
 

@@ -81,6 +81,12 @@ describe('S3Sink', () => {
       expect(missing.objects.size).toBe(0);
     });
 
+      it('does not mistake a lookalike host for R2', async () => {
+      const missing = new MemoryObjectStore({ bucketExists: false });
+      const ep: S3Endpoint = { endpoint: 'https://x.r2.cloudflarestorage.com.example.com', region: 'auto', custom: true };
+      await expect(new S3Sink(parseS3Uri('s3://bucket'), ep, missing).init()).rejects.toThrow(/aws s3 mb s3:\/\/bucket/);
+    });
+
     it('checkReadable refuses the same way', async () => {
       const missing = new MemoryObjectStore({ bucketExists: false });
       await expect(new S3Sink(parseS3Uri('s3://bucket/evidence'), R2, missing).checkReadable()).rejects.toThrow(
@@ -208,6 +214,13 @@ describe('S3Sink', () => {
     expect(orphans[0]!.relPath).toMatch(/\.ndjson$/);
   });
 
+  it('says so when the manifest was refused but cannot be read back', async () => {
+    const flaky = new MemoryObjectStore();
+    flaky.putIfAbsent = async () => false;
+    const s = new S3Sink(parseS3Uri('s3://bucket/evidence'), R2, flaky);
+    await expect(s.putBatch(batch(1, GENESIS_PREV))).rejects.toThrow(/could not be read back.*Re-run collect/);
+  });
+
   it('propagates a conflict error on the manifest PUT as a write failure', async () => {
     store.failNextPut = (key) =>
       key.endsWith('.manifest.json')
@@ -229,6 +242,12 @@ describe('S3Sink', () => {
       `org_id=${ORG_ID}/source=audit-trail/year=2026/month=08/part-20260902T000000Z-YYYYYYYY.ndjson`,
     ]);
     expect(orphans[0]!.bytes).toBe(7);
+  });
+
+  it('skips underscore-prefixed directories at any depth below the org', async () => {
+    store.objects.set(`evidence/org_id=${ORG_ID}/source=a/_tmp/x.ndjson`, Buffer.from('x'));
+    store.objects.set(`evidence/org_id=${ORG_ID}/_state/y.ndjson`, Buffer.from('y'));
+    await expect(sink.listOrphans(ORG_ID)).resolves.toEqual([]);
   });
 
   it('reports no orphans when every file is referenced', async () => {
@@ -336,6 +355,16 @@ describe('S3Sink', () => {
     }
     expect([...types.values()]).toContain('application/x-ndjson');
     expect([...types.values()]).toContain('application/json');
+  });
+
+  it('retries a factory that rejected once', async () => {
+    const inner = new MemoryObjectStore();
+    const factory = jest.fn<() => Promise<ObjectStore>>().mockRejectedValueOnce(new Error('no creds')).mockResolvedValue(inner);
+    const s = new S3Sink(parseS3Uri('s3://bucket/evidence'), R2, factory);
+    await expect(s.init()).rejects.toThrow(/no creds/);
+    await expect(s.init()).resolves.toBeUndefined();
+    await s.head(ORG_ID);
+    expect(factory).toHaveBeenCalledTimes(2);
   });
 
   it('creates a factory store once across many calls, even concurrent ones', async () => {

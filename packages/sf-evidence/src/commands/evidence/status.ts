@@ -93,7 +93,7 @@ exit code until it puts the source at risk.`;
 
   public static readonly flags = {
     'org-id': Flags.string({ summary: 'Org id partition to report on.', required: true }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
     sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
     source: Flags.string({
       summary: 'Sources to report on (comma-separated). Defaults to every source in the archive.',

@@ -129,11 +129,29 @@ function describeDestinations(args: ExplainArgs): Destination[] {
   for (const sink of args.sinks) {
     const d = sink.describe();
     if (d.credentialSource.startsWith('none')) continue;
+    if (d.endpoint === undefined) {
+      destinations.push({
+        host: d.location,
+        protocol: 'sink-specific',
+        purpose: 'Archive write.',
+        credentialSource: d.credentialSource,
+      });
+      continue;
+    }
+    // An object-store sink names its endpoint, which is the host a reviewer must allow-list.
+    const url = new URL(d.endpoint);
     destinations.push({
-      host: d.location,
-      protocol: 'sink-specific',
-      purpose: 'Archive write.',
+      host: url.host,
+      protocol: url.protocol === 'http:' ? 'http' : 'https',
+      purpose: 'Archive read and write (S3 API).',
       credentialSource: d.credentialSource,
+    });
+    // Listed because a reviewer allow-listing egress would otherwise be surprised by it.
+    destinations.push({
+      host: 'AWS credential providers (169.254.169.254, container credentials, STS, SSO)',
+      protocol: 'https',
+      purpose: 'Only if the AWS SDK default credential chain is configured to use them.',
+      credentialSource: 'AWS SDK default chain',
     });
   }
 

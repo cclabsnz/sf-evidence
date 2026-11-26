@@ -25,7 +25,7 @@ who has to sign off on running this, so they do not have to read the source firs
   public static readonly flags = {
     source: Flags.string({ summary: 'Sources to explain.', default: 'audit-trail,login-history' }),
     sink: Flags.string({ summary: 'Sinks to explain.', default: 'local' }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
     'instance-url': Flags.string({
       summary: 'Org instance URL to show as the query destination.',
       default: 'https://<your-org>.my.salesforce.com',

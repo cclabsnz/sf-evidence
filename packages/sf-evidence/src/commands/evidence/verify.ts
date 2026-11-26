@@ -46,7 +46,7 @@ mode does and does not prove.`;
 
   public static readonly flags = {
     'org-id': Flags.string({ summary: 'Org id partition to verify.', required: false }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
     sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
     anchor: Flags.string({
       summary: 'Anchor to evaluate.',

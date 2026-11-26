@@ -3,6 +3,8 @@
 import { buildExplanation } from '../../../src/lib/explainReport.js';
 import { COLLECTORS } from '../../../src/collectors/registry.js';
 import { LocalSink } from '../../../src/sinks/local.js';
+import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { S3Sink } from '../../../src/sinks/s3.js';
 import { GitSink } from '../../../src/sinks/git.js';
 import { foreignGitSink } from '../../fixtures/foreignGitSink.js';
 
@@ -279,5 +281,36 @@ describe('org destination wording', () => {
     const q = e.queries.find((x) => x.object === 'LoginHistory');
     expect(q).toBeDefined();
     expect(q!.permission).toContain('MonitorLoginHistory');
+  });
+});
+
+describe('s3 sink explanation', () => {
+  const sink = new S3Sink(
+    { bucket: 'b', prefix: 'p' },
+    { endpoint: 'https://acct123.r2.cloudflarestorage.com', region: 'auto', custom: true },
+    new MemoryObjectStore(),
+  );
+  const e = buildExplanation({
+    sources: ['audit-trail'],
+    sinks: [sink],
+    instanceUrl: 'https://example.my.salesforce.com',
+  });
+
+  it('prints s3:// paths under FILE WRITES', () => {
+    const paths = e.writes.filter((w) => w.includes('org_id=<org>'));
+    expect(paths.length).toBeGreaterThan(0);
+    for (const w of paths) expect(w).toMatch(/^s3:\/\/b\/p\/org_id=<org>\//);
+  });
+
+  it('names the endpoint host with the AWS default credential chain', () => {
+    const d = e.destinations.find((x) => x.host === 'acct123.r2.cloudflarestorage.com');
+    expect(d).toMatchObject({ protocol: 'https', credentialSource: 'AWS SDK default chain' });
+  });
+
+  it('adds one line for the conditional credential endpoints', () => {
+    const d = e.destinations.filter((x) => x.host.startsWith('AWS credential providers'));
+    expect(d).toHaveLength(1);
+    expect(d[0]!.purpose).toMatch(/Only if/);
+    expect(e.destinations).toHaveLength(3);
   });
 });

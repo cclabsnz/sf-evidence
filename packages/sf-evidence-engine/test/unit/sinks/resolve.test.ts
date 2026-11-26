@@ -1,5 +1,8 @@
 import { LocalSink } from '../../../src/sinks/local.js';
 import { GitSink } from '../../../src/sinks/git.js';
+import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { existsSync } from 'node:fs';
+import { S3Sink } from '../../../src/sinks/s3.js';
 import { resolveSink, resolveSinks, DEFAULT_ARCHIVE } from '../../../src/sinks/resolve.js';
 
 describe('resolveSink', () => {
@@ -16,7 +19,7 @@ describe('resolveSink', () => {
   });
 
   it('rejects a sink that is not implemented yet, naming what is', () => {
-    expect(() => resolveSink('s3', '/tmp/x')).toThrow(/not available.*local, git/is);
+    expect(() => resolveSink('ftp', '/tmp/x')).toThrow(/not available.*local, git, s3/is);
   });
 
   it('passes signing options through to the git sink, so they are reachable from a command', () => {
@@ -54,5 +57,42 @@ describe('resolveSinks', () => {
 
   it('trims whitespace from a comma-separated list', () => {
     expect(resolveSinks([' local '], '/tmp/x')[0]).toBeInstanceOf(LocalSink);
+  });
+});
+
+describe('s3 sink resolution', () => {
+  const env = { AWS_REGION: 'ap-southeast-2' } as NodeJS.ProcessEnv;
+
+  it('builds an S3Sink for id "s3" with an s3:// root', () => {
+    const sink = resolveSink('s3', 's3://b/p', {}, { env });
+    expect(sink).toBeInstanceOf(S3Sink);
+    expect(sink.id).toBe('s3');
+    expect(sink.describe().endpoint).toBe('https://s3.ap-southeast-2.amazonaws.com');
+  });
+
+  it('uses an injected store instead of the AWS factory', () => {
+    expect(resolveSink('s3', 's3://b/p', {}, { env, store: new MemoryObjectStore() })).toBeInstanceOf(S3Sink);
+  });
+
+  it('fails at resolve time, with sf-core\'s message, when no region or endpoint is set', () => {
+    expect(() => resolveSink('s3', 's3://b/p', {}, { env: {} })).toThrow(/AWS_REGION/);
+  });
+
+  it('rejects a filesystem root for the s3 sink', () => {
+    expect(() => resolveSink('s3', './archive', {}, { env })).toThrow(/--archive s3:\/\/<bucket>/);
+  });
+
+  it('rejects an s3:// root for local and git, creating nothing', () => {
+    expect(() => resolveSink('local', 's3://b/p')).toThrow(/--sink s3/);
+    expect(() => resolveSink('git', 's3://b/p')).toThrow(/--sink s3/);
+    expect(existsSync('s3:')).toBe(false);
+  });
+
+  it('rejects two s3 sinks on one root, comparing URIs as strings', () => {
+    expect(() => resolveSinks(['s3', 's3'], 's3://b/p', {}, { env })).toThrow(/same archive root.*s3:\/\/b\/p/is);
+  });
+
+  it('accepts a single s3 sink in a list', () => {
+    expect(resolveSinks(['s3'], 's3://b/p', {}, { env })).toHaveLength(1);
   });
 });

@@ -60,7 +60,7 @@ Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
       helpValue: '<alias or username>',
     }),
     'org-id': Flags.string({ summary: 'Also read the chain head for this org id partition.' }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
     sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
   };
 

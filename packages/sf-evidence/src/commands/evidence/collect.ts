@@ -49,10 +49,10 @@ full available window; every run after that is idempotent and adds only what is 
     sink: Flags.string({
       summary: 'Sinks to write to (comma-separated).',
       default: 'local',
-      helpValue: 'local|git',
+      helpValue: 'local|git|s3',
     }),
     archive: Flags.string({
-      summary: 'Archive root directory.',
+      summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.',
       default: DEFAULT_ARCHIVE,
     }),
     since: Flags.string({

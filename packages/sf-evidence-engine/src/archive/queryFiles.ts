@@ -44,7 +44,11 @@ async function orgLabel(sink: Sink, orgId: string): Promise<string | null> {
 export async function resolveQueryFiles(sink: Sink, orgIds: string[]): Promise<QueryFiles> {
   const root = sink.queryRoot();
   if (root === null) {
-    throw new Error(`The ${sink.id} sink has no local root, so its archive cannot be queried in place.`);
+    const where = sink.describe().location;
+    throw new Error(
+      `The ${sink.id} sink can't be queried in place. Copy the archive locally first: ` +
+        `aws s3 sync ${where} ./sf-evidence-copy, then run query with --sink local --archive ./sf-evidence-copy.`,
+    );
   }
   const sets = new Map<SourceId, Set<string>>();
   const orgLabels: Record<string, string | null> = {};

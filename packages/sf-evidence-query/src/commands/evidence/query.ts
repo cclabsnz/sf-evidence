@@ -131,7 +131,7 @@ failed · 2 usage error, including an --org-id that is not an 18-character org i
     }),
     'org-id': Flags.string({ summary: 'Org id partition to query.', exactlyOne: ['org-id', 'all-orgs'] }),
     'all-orgs': Flags.boolean({ summary: 'Query every org in the archive.', exactlyOne: ['org-id', 'all-orgs'] }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
     sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
     from: Flags.string({
       summary: 'With --view: only rows at or after this UTC date or ISO timestamp.',

@@ -1,6 +1,8 @@
 import { mkdtemp, rm, writeFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { S3Sink } from '../../../src/sinks/s3.js';
 import { LocalSink } from '../../../src/sinks/local.js';
 import { resolveQueryFiles } from '../../../src/archive/queryFiles.js';
 import { orgJsonPath } from '../../../src/archive/metadata.js';
@@ -164,7 +166,18 @@ describe('resolveQueryFiles', () => {
   });
 
   it('throws naming the sink when it has no queryable root', async () => {
-    const fake = { id: 's3', queryRoot: () => null } as unknown as LocalSink;
+    const fake = { id: 's3', queryRoot: () => null, describe: () => ({ location: 's3://b/p' }) } as unknown as LocalSink;
     await expect(resolveQueryFiles(fake, [ORG_ID])).rejects.toThrow(/s3/);
+  });
+});
+
+describe('resolveQueryFiles on an s3 sink', () => {
+  it('refuses, naming the sync-then-query-locally route', async () => {
+    const sink = new S3Sink(
+      { bucket: 'b', prefix: 'p' },
+      { endpoint: 'https://s3.ap-southeast-2.amazonaws.com', region: 'ap-southeast-2', custom: false },
+      new MemoryObjectStore(),
+    );
+    await expect(resolveQueryFiles(sink, [ORG_ID])).rejects.toThrow(/aws s3 sync s3:\/\/b\/p/);
   });
 });

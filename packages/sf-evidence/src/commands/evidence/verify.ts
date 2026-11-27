@@ -31,7 +31,7 @@ export default class EvidenceVerify extends SfCommand<VerifyReport | AlgorithmEx
 prev_manifest_hash. Verifies each referenced file's SHA-256; with --deep, re-hashes every
 record and recomputes the Merkle root.
 
-This command contacts no Salesforce org and no network.
+This command contacts no Salesforce org. With --sink s3 it reads from your bucket's endpoint and nowhere else.
 
 A hash chain alone proves internal consistency only: whoever holds the archive can rewrite
 every link. Use --anchor git to additionally require that each manifest was committed to a

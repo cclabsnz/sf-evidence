@@ -141,6 +141,7 @@ variables. The step then runs the commands directly instead of the script:
     AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+    ORG_ID: <your-org-id>
   run: |
     sf evidence collect --target-org evidence-org --sink s3 --archive s3://sf-evidence/acme-prod
     sf evidence status --org-id "$ORG_ID" --sink s3 --archive s3://sf-evidence/acme-prod

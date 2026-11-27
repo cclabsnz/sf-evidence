@@ -49,9 +49,11 @@ export AWS_SECRET_ACCESS_KEY=<Secret Access Key from step 2>
 export AWS_ENDPOINT_URL_S3=https://<account-id>.r2.cloudflarestorage.com
 ```
 
-Replace `<account-id>` with your Cloudflare account ID. The R2 overview page in the
-dashboard shows the full endpoint URL under **Account Details → S3 API**.
-<!-- TODO: confirm the dashboard label for the S3 API endpoint. -->
+Replace `<account-id>` with your Cloudflare account ID. The full endpoint URL is shown at the
+bottom of the confirmation page when you create the token, and on the R2 Overview page. Use
+the endpoint shown for your bucket's jurisdiction: a bucket in the EU jurisdiction uses
+`https://<account-id>.eu.r2.cloudflarestorage.com`, and the US and FedRAMP jurisdictions
+have their own variants.
 
 The endpoint must be `https`. `http` is accepted only for `localhost`, for testing against
 a local server.
@@ -72,8 +74,8 @@ sf evidence verify  --org-id <your-org-id> --sink s3 --archive s3://sf-evidence/
 ```
 
 Change `my-org`, `<your-org-id>`, `sf-evidence` and `acme-prod` to your own. The first
-`collect` backfills the 180 days Salesforce still holds, so expect about 26 manifests on a
-fresh prefix. Later runs add one manifest per run.
+`collect` backfills about 180 days, committed in 7-day rounds with one manifest per round,
+so expect about 26 manifests on a fresh prefix. Later daily runs write one.
 
 `sf evidence doctor --sink s3 --archive s3://sf-evidence/acme-prod` checks that the
 bucket answers before you rely on it, and `sf evidence explain --sink s3 --archive
@@ -107,14 +109,26 @@ the audit closes.
 
 ## Optional: bucket lock rules
 
-R2 can refuse deletes and overwrites under a prefix for a period you choose. Under the
-bucket's **Settings → Object lock** (or bucket lock rules), add two rules. If you use a
-prefix, put it first in both:
+R2 can refuse deletes and overwrites under a prefix for a period you choose. Add two rules.
+The lock prefix is the full object key prefix, so it includes your archive prefix
+(`acme-prod/` here):
 
 - `acme-prod/org_id=<your-org-id>/source=` locks the record files.
 - `acme-prod/org_id=<your-org-id>/_chain/0` locks the manifests, whose names start with
   an eight-digit sequence number (`00000001.manifest.json`).
-<!-- TODO: confirm the dashboard path and rule syntax for R2 bucket locks. -->
+
+In the dashboard, go to **R2 object storage**, open the bucket, then **Settings**. In the
+**Bucket lock rules** card choose **Add rule**, enter a name, the prefix and a retention
+period, and **Save changes**. With Wrangler:
+
+```bash
+npx wrangler r2 bucket lock add sf-evidence --name records --prefix 'acme-prod/org_id=<your-org-id>/source=' --retention-days 2555
+npx wrangler r2 bucket lock add sf-evidence --name manifests --prefix 'acme-prod/org_id=<your-org-id>/_chain/0' --retention-days 2555
+npx wrangler r2 bucket lock list sf-evidence
+```
+
+2555 days (7 years) is only an example. Pick the retention that suits your obligation.
+`lock list` shows the rules now in force.
 
 Don't lock the whole org prefix. `_chain/head.json` is the pointer to the newest manifest
 and `collect` overwrites it every run, and `_state/` holds derived state that is rewritten

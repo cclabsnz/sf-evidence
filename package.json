@@ -7,11 +7,5 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
-  },
-  "pnpm": {
-    "overrides": {
-      "@cclabsnz/sf-core": "file:../../sf-core",
-      "@aws-sdk/client-s3": "3.1168.0"
-    }
   }
 }

@@ -5,8 +5,9 @@ before that happens, into a hash-chained archive you own and can verify without 
 
 It's a read-only `sf` CLI plugin. It needs **View Setup and Configuration**, **Monitor Login History** and **API
 Enabled**, and nothing else: no View All Data, no Modify All Data. It runs no DML, sends no
-telemetry, and creates no infrastructure. The only network destination it contacts is your
-org. `sf evidence explain` prints every query, file write and network destination before you
+telemetry, and creates no infrastructure. The network destinations it contacts are your org
+and, if you keep the archive in S3 or R2 with `--sink s3`, your bucket's endpoint and the AWS
+SDK's credential providers. `sf evidence explain` prints every query, file write and network destination before you
 run anything, and [`docs/security-statement.md`](docs/security-statement.md) is that output,
 generated from the code.
 

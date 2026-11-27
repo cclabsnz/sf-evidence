@@ -77,7 +77,9 @@ time Salesforce has already destroyed (lost), and the retention headroom: how lo
 oldest uncollected instant is deleted by Salesforce. Headroom is always measured over the
 retention window; --window narrows which gaps are listed, never the headroom.
 
-Contacts no Salesforce org and no network.
+Contacts no Salesforce org. With --sink local or git it contacts no network. With --sink s3 it
+reads from your bucket's endpoint, and caches state there (_state/coverage.json), and nowhere
+else, apart from the AWS SDK's credential providers (sf evidence explain lists them).
 
 Exit codes: 0 complete · 1 when the archive holds nothing for the org and no --source was named · 3 when any source is at risk of losing data (headroom under 10% of
 its retention window), or with --strict when any gap exists · 4 when a gap exists but is not

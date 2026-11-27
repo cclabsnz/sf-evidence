@@ -4,7 +4,7 @@ import { join, sep } from 'node:path';
 import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
 import { S3Sink } from '../../../src/sinks/s3.js';
 import { LocalSink } from '../../../src/sinks/local.js';
-import { resolveQueryFiles } from '../../../src/archive/queryFiles.js';
+import { queryRefusal, resolveQueryFiles } from '../../../src/archive/queryFiles.js';
 import { orgJsonPath } from '../../../src/archive/metadata.js';
 import { absoluteRecordPath, manifestPath } from '../../../src/sinks/layout.js';
 import { buildBatch } from '../../../src/chain/manifestBuilder.js';
@@ -179,5 +179,21 @@ describe('resolveQueryFiles on an s3 sink', () => {
       new MemoryObjectStore(),
     );
     await expect(resolveQueryFiles(sink, [ORG_ID])).rejects.toThrow(/aws s3 sync s3:\/\/b\/p/);
+  });
+});
+
+describe('queryRefusal', () => {
+  it('refuses an s3:// URI with no AWS environment, in plain AWS syntax', () => {
+    expect(queryRefusal('s3://b/p/', {})).toContain('aws s3 sync s3://b/p ./sf-evidence-copy');
+  });
+
+  it('adds --endpoint-url only for a valid custom endpoint, and never echoes an invalid one', () => {
+    expect(queryRefusal('s3://b', { AWS_ENDPOINT_URL_S3: 'https://acct.r2.cloudflarestorage.com' })).toContain(
+      'aws s3 sync --endpoint-url https://acct.r2.cloudflarestorage.com s3://b ./sf-evidence-copy',
+    );
+    expect(queryRefusal('s3://b', { AWS_REGION: 'ap-southeast-2' })).not.toContain('--endpoint-url');
+    const bad = queryRefusal('s3://b', { AWS_ENDPOINT_URL_S3: 'https://user:hunter2@x.example.com' });
+    expect(bad).not.toContain('hunter2');
+    expect(bad).not.toContain('--endpoint-url');
   });
 });

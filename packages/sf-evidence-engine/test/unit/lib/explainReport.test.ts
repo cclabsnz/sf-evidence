@@ -4,6 +4,7 @@ import { buildExplanation } from '../../../src/lib/explainReport.js';
 import { COLLECTORS } from '../../../src/collectors/registry.js';
 import { LocalSink } from '../../../src/sinks/local.js';
 import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { resolveS3Endpoint } from '@cclabsnz/sf-core/storage';
 import { S3Sink } from '../../../src/sinks/s3.js';
 import { GitSink } from '../../../src/sinks/git.js';
 import { foreignGitSink } from '../../fixtures/foreignGitSink.js';
@@ -307,11 +308,46 @@ describe('s3 sink explanation', () => {
     expect(d).toMatchObject({ protocol: 'https', credentialSource: 'AWS SDK default chain' });
   });
 
-  it('adds one line for the conditional credential endpoints', () => {
-    const d = e.destinations.filter((x) => x.host.startsWith('AWS credential providers'));
-    expect(d).toHaveLength(1);
-    expect(d[0]!.purpose).toMatch(/Only if/);
-    expect(e.destinations).toHaveLength(3);
+  it('names the instance-metadata and container endpoints over http, and STS and SSO over https', () => {
+    const imds = e.destinations.find((x) => x.host === '169.254.169.254');
+    expect(imds).toMatchObject({ protocol: 'http', credentialSource: 'AWS SDK default chain' });
+    expect(imds!.purpose).toMatch(/AWS_EC2_METADATA_DISABLED=true/);
+    const container = e.destinations.find((x) => x.host === '169.254.170.2');
+    expect(container).toMatchObject({ protocol: 'http' });
+    expect(container!.purpose).toMatch(/AWS_CONTAINER_CREDENTIALS_RELATIVE_URI/);
+    expect(container!.purpose).toMatch(/AWS_CONTAINER_CREDENTIALS_FULL_URI/);
+    for (const host of ['sts.<region>.amazonaws.com', 'portal.sso.<region>.amazonaws.com']) {
+      expect(e.destinations.find((x) => x.host === host)).toMatchObject({ protocol: 'https' });
+    }
+    // org + bucket + four credential destinations
+    expect(e.destinations).toHaveLength(6);
+  });
+
+  it('lists the credential destinations once for two s3 sinks, and never for a non-s3 sink with an endpoint', () => {
+    const two = buildExplanation({ sources: ['audit-trail'], sinks: [sink, sink], instanceUrl: 'https://x.my.salesforce.com' });
+    expect(two.destinations.filter((x) => x.host === '169.254.169.254')).toHaveLength(1);
+    const other = {
+      ...new LocalSink('/tmp/a'),
+      describe: () => ({ id: 'azure', location: 'az://c', endpoint: 'https://acct.blob.core.windows.net', credentialSource: 'Azure', anchors: [] }),
+    } as unknown as LocalSink;
+    const x = buildExplanation({ sources: ['audit-trail'], sinks: [other], instanceUrl: 'https://x.my.salesforce.com' });
+    expect(x.destinations.map((d) => d.host)).toEqual(['x.my.salesforce.com', 'acct.blob.core.windows.net']);
+  });
+
+  it('names the virtual-hosted AWS host the SDK actually contacts', () => {
+    const aws = new S3Sink(
+      { bucket: 'mybucket', prefix: 'p' },
+      resolveS3Endpoint({ AWS_REGION: 'ap-southeast-2' }),
+      new MemoryObjectStore(),
+    );
+    const x = buildExplanation({ sources: ['audit-trail'], sinks: [aws], instanceUrl: 'https://example.my.salesforce.com' });
+    expect(x.destinations[1]).toMatchObject({ host: 'mybucket.s3.ap-southeast-2.amazonaws.com', protocol: 'https' });
+    expect(x.destinations.some((d) => d.host === 's3.ap-southeast-2.amazonaws.com')).toBe(false);
+  });
+
+  it('names S3Sink.init under the no-infrastructure assertion', () => {
+    const a = e.assertions.find((x) => x.claim === 'No infrastructure is created.');
+    expect(a!.mechanism).toContain('S3Sink.init');
   });
 
   it('falls back to the location when the endpoint is not a URL', () => {

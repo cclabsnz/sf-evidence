@@ -176,6 +176,9 @@ failed · 2 usage error, including an --org-id that is not an 18-character org i
 
     let session: QuerySession | undefined;
     try {
+      // Before resolveSink: an s3 archive is refused without resolving an endpoint, so the
+      // refusal needs no AWS_REGION, no endpoint and no credentials.
+      if (flags.sink === 's3' && flags.archive.startsWith('s3://')) throw failure(queryRefusal(flags.archive), 'NoArchive');
       const sink = resolveSink(flags.sink, flags.archive);
       // Before checkReadable(): a sink with no local root makes no request and needs no credentials to say so.
       if (sink.queryRoot() === null) throw failure(queryRefusal(sink), 'NoArchive');

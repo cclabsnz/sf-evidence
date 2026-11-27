@@ -27,8 +27,20 @@ export interface SinkDescription {
   location: string;
   /** Human-readable qualifier about the destination, for display only. Never a secret. */
   note?: string;
-  /** The network endpoint URL of a remote sink; `explain` lists its host under NETWORK DESTINATIONS. */
+  /**
+   * The network endpoint URL of a remote sink, as configured. `explain` takes the protocol
+   * from it, and lists its host under NETWORK DESTINATIONS when `host` is not given.
+   */
   endpoint?: string;
+  /**
+   * The host the sink actually contacts, when that is not simply the host of `endpoint`. AWS S3
+   * is the case in point: the client is configured with `https://s3.<region>.amazonaws.com` but,
+   * addressing buckets virtual-hosted style, connects to `<bucket>.s3.<region>.amazonaws.com`.
+   * `explain` lists this in preference to the endpoint's host, so the destination a reviewer
+   * allow-lists is the one traffic goes to. Any endpoint sink whose connected host differs from
+   * its endpoint URL sets it. Never a secret.
+   */
+  host?: string;
   /** Where the credential comes from, e.g. "sf CLI session" or "AWS SDK default chain". */
   credentialSource: string;
   anchors: AnchorKind[];

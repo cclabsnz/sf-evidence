@@ -138,7 +138,8 @@ function describeDestinations(args: ExplainArgs): Destination[] {
       });
       continue;
     }
-    // An object-store sink names its endpoint, which is the host a reviewer must allow-list.
+    // An endpoint sink names the host it actually connects to (`host`), which can differ from
+    // the endpoint URL's host (AWS S3 puts the bucket in it); the endpoint gives the protocol.
     let url: URL | undefined;
     try {
       url = new URL(d.endpoint);
@@ -146,22 +147,64 @@ function describeDestinations(args: ExplainArgs): Destination[] {
       // Unparseable: show the sink's location rather than crash the one command that must always run.
     }
     destinations.push({
-      host: url?.host ?? d.location,
+      host: d.host ?? url?.host ?? d.location,
       protocol: url?.protocol === 'http:' ? 'http' : 'https',
       purpose: 'Archive read and write (S3 API).',
       credentialSource: d.credentialSource,
     });
-    // Listed because a reviewer allow-listing egress would otherwise be surprised by it.
-    destinations.push({
-      host: 'AWS credential providers (169.254.169.254, container credentials, STS, SSO)',
-      protocol: 'https',
-      purpose: 'Only if the AWS SDK default credential chain is configured to use them.',
-      credentialSource: 'AWS SDK default chain',
-    });
   }
+
+  // Keyed on the sink id, not on `endpoint`: these are the AWS SDK's default credential chain,
+  // which only the s3 sink uses. Listed once however many s3 sinks are configured.
+  if (args.sinks.some((s) => s.describe().id === 's3')) destinations.push(...AWS_CREDENTIAL_DESTINATIONS);
 
   return destinations;
 }
+
+/**
+ * Where the AWS SDK default credential chain (used by the s3 sink) may connect to fetch
+ * credentials. The chain tries, in order: environment variables, SSO, shared ini files,
+ * credential_process and a web-identity token; when none yields credentials it falls back to a
+ * remote provider, which is the container endpoint when one is configured and otherwise EC2
+ * instance metadata. That last fallback is unconditional unless AWS_EC2_METADATA_DISABLED=true,
+ * so a misnamed secret on a CI runner reaches the runner's metadata service.
+ */
+const AWS_CREDENTIAL_DESTINATIONS: Destination[] = [
+  {
+    host: '169.254.169.254',
+    protocol: 'http',
+    purpose:
+      'EC2 instance metadata (IMDS), tried by the AWS SDK when no environment, SSO, shared-ini, ' +
+      'credential_process or web-identity credentials are found and no container endpoint is set. ' +
+      'Set AWS_EC2_METADATA_DISABLED=true to turn this fallback off.',
+    credentialSource: 'AWS SDK default chain',
+  },
+  {
+    host: '169.254.170.2',
+    protocol: 'http',
+    purpose:
+      'Container credentials (ECS, EKS Pod Identity), used instead of instance metadata when ' +
+      'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI is set. AWS_CONTAINER_CREDENTIALS_FULL_URI names its ' +
+      'own URL, and that URL is contacted instead.',
+    credentialSource: 'AWS SDK default chain',
+  },
+  {
+    host: 'sts.<region>.amazonaws.com',
+    protocol: 'https',
+    purpose:
+      'AWS STS, contacted only when a profile or the environment configures role assumption or a ' +
+      'web-identity token (AWS_ROLE_ARN with AWS_WEB_IDENTITY_TOKEN_FILE).',
+    credentialSource: 'AWS SDK default chain',
+  },
+  {
+    host: 'portal.sso.<region>.amazonaws.com',
+    protocol: 'https',
+    purpose:
+      'IAM Identity Center (SSO), contacted only when the selected profile is an SSO profile; ' +
+      'refreshing its token also contacts oidc.<region>.amazonaws.com.',
+    credentialSource: 'AWS SDK default chain',
+  },
+];
 
 /**
  * The command's `--instance-url` default is a human placeholder
@@ -212,7 +255,8 @@ function describeAssertions(sinks: Sink[]): Assertion[] {
     },
     {
       claim:
-        'No network destination beyond the org and the sink(s) listed above under NETWORK DESTINATIONS.',
+        'No network destination beyond the org, the sink(s) and, with an s3 sink, the AWS credential ' +
+        'providers listed above under NETWORK DESTINATIONS.',
       mechanism:
         'These two entries are backed by different mechanisms and should not be read as the same ' +
         'kind of guarantee. The org entry is singular by construction, not by iteration: every ' +
@@ -233,12 +277,16 @@ function describeAssertions(sinks: Sink[]): Assertion[] {
         'subprocess execution, which the static egress guard does not scan: a sink that shells out to ' +
         'a network-capable binary would not be caught by it. GitSink does shell out, to the locally ' +
         'installed `git` binary, but only ever runs rev-parse, add, commit, remote and log — never ' +
-        'push; that is a source-reading fact, not something the guard enforces.',
+        'push; that is a source-reading fact, not something the guard enforces. The AWS credential ' +
+        'provider entries are added whenever an s3 sink is configured and describe the AWS SDK\'s ' +
+        'default credential chain as documented; the SDK is a dependency outside src/, so the egress ' +
+        'guard does not scan it.',
     },
     {
       claim: 'No infrastructure is created.',
       mechanism:
-        'Every sink verifies its target exists and refuses to create it (LocalSink.init, GitSink.init), ' +
+        'Every sink verifies its target exists and refuses to create it (LocalSink.init, GitSink.init, ' +
+        'S3Sink.init, which lists the bucket and never creates it), ' +
         'printing the command for you to run yourself instead.',
     },
     {

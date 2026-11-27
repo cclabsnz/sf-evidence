@@ -9,6 +9,9 @@ import {
   type DoctorEnv,
 } from '../../../src/lib/doctor.js';
 import type { Sink } from '../../../src/types/sink.js';
+import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { S3Sink } from '../../../src/sinks/s3.js';
+import { resolveSink } from '../../../src/sinks/resolve.js';
 
 const NA = 'not applicable in this release';
 
@@ -264,6 +267,44 @@ describe('doctor', () => {
     it('sits right after the clock check', async () => {
       const names = (await runChecks(env())).map((x) => x.name);
       expect(names.indexOf('Login History access')).toBe(names.indexOf('Clock skew against the org') + 1);
+    });
+  });
+
+  describe('s3 sink', () => {
+    const R2 = { endpoint: 'https://acct.r2.cloudflarestorage.com', region: 'auto', custom: true };
+
+    it('a missing bucket fails with the create-it-yourself command as the remediation (C5)', async () => {
+      const sink = new S3Sink({ bucket: 'evidence', prefix: 'p' }, R2, new MemoryObjectStore({ bucketExists: false }));
+      const row = find(await runChecks(env({ sink })), 'archive');
+      expect(row).toMatchObject({ name: 'Archive reachable', level: 'fail', detail: 'Bucket does not exist: evidence' });
+      expect(row.remediation).toContain('npx wrangler r2 bucket create evidence');
+      expect(row.remediation).not.toMatch(/archive directory/);
+    });
+
+    it('an existing bucket is reachable, and writability is not claimed', async () => {
+      const sink = new S3Sink({ bucket: 'evidence', prefix: 'p' }, R2, new MemoryObjectStore());
+      const row = find(await runChecks(env({ sink })), 'archive');
+      expect(row).toMatchObject({ name: 'Archive reachable', level: 'ok', checked: true });
+      expect(row.detail).toMatch(/write access not tested/);
+      expect(row.name).not.toMatch(/writable/);
+    });
+
+    it('a sink that cannot be resolved (no AWS env) is a failed row, not a throw', async () => {
+      const sink = () => resolveSink('s3', 's3://b/p', {}, { env: {}, store: new MemoryObjectStore() });
+      const checks = await runChecks(env({ sink }));
+      const row = find(checks, 'archive');
+      expect(row.level).toBe('fail');
+      expect(row.remediation).toMatch(/AWS_REGION/);
+      expect(row.remediation).toMatch(/AWS_ENDPOINT_URL_S3/);
+      expect(find(checks, 'chain head')).toMatchObject({ checked: false });
+      expect(doctorExitCode(checks)).toBe(EXIT.ERROR);
+    });
+
+    it('keeps the local and git remediation text unchanged', async () => {
+      const sink = fakeSink({ init: async () => Promise.reject(new Error('Archive root does not exist: /x\nmkdir it')) });
+      const row = find(await runChecks(env({ sink })), 'archive');
+      expect(row.name).toBe('Archive reachable and writable');
+      expect(row.remediation).toBe('Create the archive directory (or git repository) yourself, or pass --archive.');
     });
   });
 });

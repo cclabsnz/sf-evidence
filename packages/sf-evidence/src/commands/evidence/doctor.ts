@@ -39,7 +39,9 @@ export default class EvidenceDoctor extends SfCommand<DoctorResult> {
 --target-org, and then only to read the org's clock and test read access to LoginHistory.
 
 It writes nothing. Archive writability is judged by asking the sink whether the target exists
-and is writable; no file is created to find out. Checks that do not apply to this release are
+and is writable; no file is created to find out. With --sink s3 it makes one list call to your
+bucket's endpoint, which shows the bucket exists and can be listed but does not test write
+access; the AWS SDK may also contact its credential providers (see sf evidence explain). Checks that do not apply to this release are
 listed as such, so a line reading "ok" never stands for something that was not looked at.
 
 Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
@@ -71,7 +73,9 @@ Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
     const checks = await runChecks({
       nodeVersion: process.version,
       versions: await readVersions(),
-      sink: resolveSink(flags.sink, flags.archive),
+      // A function, so a sink that cannot be resolved (s3 with no AWS_REGION or
+      // AWS_ENDPOINT_URL_S3) is a failed row with the reason, not a crash.
+      sink: () => resolveSink(flags.sink, flags.archive),
       orgId: flags['org-id'],
       which,
       gitConfig: (key) => gitConfig(flags.archive, key),

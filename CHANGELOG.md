@@ -20,7 +20,18 @@
 - Limit: `sf evidence query` can't read an `s3` archive in place. It tells you to
   `aws s3 sync s3://<bucket>/<prefix> ./sf-evidence-copy` and then run it with
   `--sink local --archive ./sf-evidence-copy`.
-- `explain` lists the endpoint host and the AWS credential providers for the `s3` sink.
+- `explain` lists the host the AWS SDK actually connects to for the `s3` sink:
+  `<bucket>.s3.<region>.amazonaws.com` on AWS, the endpoint's host on R2. It also lists the
+  SDK's credential providers: EC2 instance metadata (`http://169.254.169.254`), which the SDK
+  falls back to unless `AWS_EC2_METADATA_DISABLED=true`, container credentials
+  (`http://169.254.170.2`), and STS and SSO when they're configured. For scheduled jobs, set
+  `AWS_EC2_METADATA_DISABLED=true` so that a misnamed secret fails instead of reaching the
+  runner's metadata service. `docs/security-statement.md` now has an `s3` section.
+- `doctor --sink s3` reports `Archive reachable`, not `writable`, because it makes only one
+  list call. A missing bucket fails with the create-it-yourself command as the fix. A missing
+  `AWS_REGION` or `AWS_ENDPOINT_URL_S3` shows as a failed row instead of a crash.
+- `query --sink s3` gives its refusal even when no AWS variable is set. When a custom endpoint
+  is configured, the suggested `aws s3 sync` includes `--endpoint-url`.
 - R2 bucket locks are not an `object-lock` anchor, because an account admin can remove a
   lock rule. `--anchor object-lock` is still not available.
 - Upgrade note: the engine now needs `@cclabsnz/sf-core` ^0.13.0 and depends on

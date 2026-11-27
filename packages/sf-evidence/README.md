@@ -56,7 +56,7 @@ when someone has to act.
 | Command | What it does |
 |---|---|
 | `collect` | Reads the configured sources from the org and appends them to the archive. |
-| `status` | Reports coverage, gaps and retention headroom from the archive alone. Contacts no org. |
+| `status` | Reports coverage, gaps and retention headroom from the archive alone. Contacts no org; with `--sink s3` it reads from and caches state to your bucket's endpoint. |
 | `verify` | Walks the hash chain and says what that does and does not prove. |
 | `explain` | Prints every query, file write and network destination, before you run anything. |
 | `doctor` | Checks this machine and archive are ready. Contacts an org only if you pass `--target-org`. |
@@ -153,8 +153,11 @@ Checks the Node version, the plugin and engine versions, whether the archive loc
 writable, the query engine, and (with `--org-id`) the chain head. The `Query engine` row
 comes from the query plugin when it's installed: it loads DuckDB in its sandbox and reports
 the version, or a warning with the load error. Without the query plugin the row says
-`not installed`, which is not a fault. It writes nothing. Without `--target-org` it contacts no org and
-no network. With it, the one thing it reads from the org is the org's clock, to compare with
+`not installed`, which is not a fault. It writes nothing. Without `--target-org` it contacts no org;
+with `--sink local` or `git` it contacts no network either. With `--sink s3` it makes one list call
+to your bucket's endpoint, which shows the bucket exists but does not test write access, so the row
+reads `Archive reachable` rather than `writable`; a missing bucket fails with the command to create
+it, and the AWS SDK may contact its credential providers. With `--target-org`, the one thing it reads from the org is the org's clock, to compare with
 this machine's: a single `GET /services/data/`, whose `Date` header is read. `explain` lists it.
 Skew over five minutes is a warning, not advisory: `collect` makes the same read on every run
 and ends its windows at the earlier of the two clocks, but when it cannot read the org's it
@@ -321,7 +324,7 @@ sf evidence explain
 sf evidence explain --source audit-trail,login-history,limits --sink git
 ```
 
-The output for every source and both sinks is published as
+The output for every source and each of the three sinks is published as
 [`docs/security-statement.md`](https://github.com/cclabsnz/sf-evidence/blob/main/docs/security-statement.md). It is generated from the same
 code and a test fails if the two differ, so the page cannot go stale.
 
@@ -347,7 +350,11 @@ as it stands:
    then the manifest, then the head pointer — an interruption can leave orphan record files,
    never a manifest pointing at a file that doesn't exist).
 3. **Every network destination** — for a default configuration this is exactly one entry: the
-   org's My Domain host. Nothing else is contacted.
+   org's My Domain host. Nothing else is contacted. With `--sink s3` it adds the host the AWS SDK
+   actually connects to (`<bucket>.s3.<region>.amazonaws.com` for AWS, the endpoint's host for R2)
+   and the SDK's credential providers: EC2 instance metadata (`http://169.254.169.254`, tried as
+   a last resort unless `AWS_EC2_METADATA_DISABLED=true`), container credentials
+   (`http://169.254.170.2`) when configured, and STS and SSO over https when configured.
 
 It also states its negative assertions — no DML, no telemetry, no third-party endpoint, no
 infrastructure creation — each paired with the mechanism that backs it (a static invariant

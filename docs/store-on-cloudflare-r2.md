@@ -39,7 +39,8 @@ service other than R2 it prints `aws s3 mb s3://sf-evidence` instead.
 
 These two values are `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` below. The names say
 AWS because sf-evidence reads credentials through the AWS SDK's default chain, which R2
-accepts. Nothing here talks to AWS.
+accepts. Nothing here talks to AWS's own services, but see the note on instance metadata
+below.
 
 ## 3. Set the three environment variables
 
@@ -61,6 +62,21 @@ a local server.
 You don't need to set a region. When an endpoint is set and no region is, sf-evidence uses
 `auto`, which is what R2 expects. If you do set `AWS_REGION` (or `AWS_DEFAULT_REGION`),
 that value wins. `AWS_ENDPOINT_URL` also works if `AWS_ENDPOINT_URL_S3` isn't set.
+
+### Turn off the instance-metadata fallback for scheduled jobs
+
+```bash
+export AWS_EC2_METADATA_DISABLED=true
+```
+
+Set this wherever `collect` runs unattended, such as a CI runner or a cron host. When the AWS
+SDK finds no credentials in the environment, a profile, SSO, `credential_process` or a
+web-identity token, it falls back to the machine's instance-metadata service at
+`http://169.254.169.254`. So a misnamed secret (say `AWS_SECRET_KEY` instead of
+`AWS_SECRET_ACCESS_KEY`) makes the SDK try the runner's metadata service, and on a cloud runner
+that can hand it the runner's own role. With the variable set, the same mistake fails straight
+away with a missing-credentials error. `sf evidence explain --sink s3` lists this endpoint, and
+the container-credential, STS and SSO endpoints the SDK can also use.
 
 ## 4. Collect, status, verify
 
@@ -88,7 +104,8 @@ Write**. If a run fails because another run wrote the next manifest first, two c
 once. Nothing is damaged: the other run's manifest stands, and the next run continues from it.
 
 `verify` here reads from the bucket, so unlike a local `verify` it does make network
-requests, to your endpoint only.
+requests: to your endpoint, plus whichever AWS credential provider the SDK uses (none, when the
+keys are in the environment and `AWS_EC2_METADATA_DISABLED=true` is set).
 
 ## Share the archive with an auditor
 
@@ -168,4 +185,5 @@ AWS SDK finds (environment variables, a profile, or an instance role).
 ## Run it on a schedule
 
 [Run sf-evidence on a schedule](run-on-a-schedule.md) has an R2 section with the secrets a
-scheduled job needs.
+scheduled job needs. Set `AWS_EC2_METADATA_DISABLED=true` there too, for the reason
+[above](#turn-off-the-instance-metadata-fallback-for-scheduled-jobs).

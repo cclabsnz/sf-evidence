@@ -236,6 +236,26 @@ describe('sf evidence commands', () => {
       expect(result.ok).toBe(process.exitCode === undefined);
     });
 
+    it('doctor --sink s3 with no AWS environment is a failed row naming the variables, not a throw', async () => {
+      const vars = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL'];
+      const saved = vars.map((k) => [k, process.env[k]] as const);
+      for (const k of vars) delete process.env[k];
+      try {
+        const result = await capture(new EvidenceDoctor(['--sink', 's3', '--archive', 's3://b/p'], config)).run();
+        const row = result.checks.find((c) => c.name === 'Archive reachable');
+        expect(row).toMatchObject({ level: 'fail' });
+        expect(row!.remediation).toMatch(/AWS_REGION/);
+        expect(row!.remediation).toMatch(/AWS_ENDPOINT_URL_S3/);
+        expect(result.ok).toBe(false);
+        expect(process.exitCode).toBe(EXIT.ERROR);
+      } finally {
+        for (const [k, v] of saved) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+
     it('doctor runs the doctor-checks hook', async () => {
       const row = { name: 'Query engine', level: 'ok', detail: 'DuckDB v1.5.6 (in-process, sandboxed)', checked: true };
       const runHook = jest.spyOn(config, 'runHook').mockResolvedValue({
@@ -401,6 +421,36 @@ describe('sf evidence commands', () => {
         expect(line).not.toContain('(git repository');
       }
       expect(out()).toContain('No git push is performed.');
+    });
+
+    describe('--sink s3', () => {
+      const vars = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL'];
+      let saved: Array<readonly [string, string | undefined]>;
+      beforeEach(() => {
+        saved = vars.map((k) => [k, process.env[k]] as const);
+        for (const k of vars) delete process.env[k];
+      });
+      afterEach(() => {
+        for (const [k, v] of saved) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      });
+
+      it('needs the AWS environment, and says so in sf-core\'s words', async () => {
+        const cmd = capture(new EvidenceExplain(['--sink', 's3', '--archive', 's3://mybucket/p'], config));
+        await expect(cmd.run()).rejects.toThrow(
+          'Set AWS_REGION (for AWS S3) or AWS_ENDPOINT_URL_S3 (for R2 or another S3-compatible service).',
+        );
+      });
+
+      it('prints the virtual-hosted AWS host and the instance-metadata endpoint over http', async () => {
+        process.env.AWS_REGION = 'ap-southeast-2';
+        await capture(new EvidenceExplain(['--sink', 's3', '--archive', 's3://mybucket/p'], config)).run();
+        expect(out()).toContain('https://mybucket.s3.ap-southeast-2.amazonaws.com');
+        expect(out()).toContain('http://169.254.169.254');
+        expect(out()).not.toMatch(/https:\/\/s3\.ap-southeast-2/);
+      });
     });
   });
 

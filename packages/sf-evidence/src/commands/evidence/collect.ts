@@ -21,14 +21,16 @@ export default class EvidenceCollect extends SfCommand<CollectResult> {
     'Extract Salesforce audit data to a hash-chained archive you own';
 
   public static readonly description = `Pulls Setup Audit Trail from the target org, normalises it, and appends it to a
-tamper-evident, hash-chained NDJSON archive on disk or in a git repository.
+tamper-evident, hash-chained NDJSON archive on disk, in a git repository, or in an S3 or R2
+bucket.
 
 Read-only: SOQL SELECT and REST GET only, no DML, no metadata deploys. Besides the
 collectors' own reads it issues GET /services/data/ on every run to read the org's clock, and
 GET /limits/ when a first run, --backfill or gap repair spans more than 7 days, to check
 the daily API budget.
-\`sf evidence explain\` lists every one. The only network destination is the org you are
-authenticated to.
+\`sf evidence explain\` lists every one. The network destinations are the org you are
+authenticated to and, with --sink s3, your bucket's endpoint and the AWS SDK's credential
+providers; \`sf evidence explain\` names each host.
 
 Salesforce deletes Setup Audit Trail entries after 180 days. The first run backfills the
 full available window; every run after that is idempotent and adds only what is new.`;

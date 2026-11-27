@@ -1,4 +1,4 @@
-import { BucketMissingError } from '@cclabsnz/sf-core/storage';
+import { BucketMissingError, s3Host } from '@cclabsnz/sf-core/storage';
 import type { ObjectStore, S3Endpoint, S3Location } from '@cclabsnz/sf-core/storage';
 import { manifestHash } from '../chain/manifestBuilder.js';
 import { manifestPath, headPath, orgPrefix, parseOrgDir, stateFilePath, CHAIN_DIR } from './layout.js';
@@ -60,9 +60,23 @@ export class S3Sink implements Sink {
       location: this.keyPrefix === '' ? `s3://${this.location.bucket}` : `s3://${this.location.bucket}/${this.keyPrefix}`,
       note: 'S3-compatible object storage',
       endpoint: this.endpoint.endpoint,
+      ...this.contactedHost(),
       credentialSource: 'AWS SDK default chain',
       anchors: this.capabilities.anchors,
     };
+  }
+
+  /**
+   * The host the client connects to (sf-core `s3Host`): `<bucket>.s3.<region>.amazonaws.com` for
+   * AWS, the endpoint's own host for a custom, path-style endpoint. Omitted rather than thrown
+   * when the endpoint cannot be parsed, because describe() feeds explain, doctor and collect.
+   */
+  private contactedHost(): { host?: string } {
+    try {
+      return { host: s3Host(this.location.bucket, this.endpoint) };
+    } catch {
+      return {};
+    }
   }
 
   /** Not on local disk, so not exposed to DuckDB in place. */

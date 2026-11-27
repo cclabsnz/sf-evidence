@@ -132,6 +132,11 @@ you'd rather keep the archive in a Cloudflare R2 bucket, follow
 | `AWS_SECRET_ACCESS_KEY` | The token's Secret Access Key. |
 | `AWS_ENDPOINT_URL_S3` | `https://<account-id>.r2.cloudflarestorage.com` |
 
+Also set `AWS_EC2_METADATA_DISABLED=true`, which is not a secret. Without it, a misnamed
+secret leaves the AWS SDK with no credentials, and it then tries the runner's instance-metadata
+service (`http://169.254.169.254`) rather than failing. With it, the run fails straight away and
+says the credentials are missing.
+
 On GitHub Actions, add them as repository secrets and pass them to the step as environment
 variables. The step then runs the commands directly instead of the script:
 
@@ -141,6 +146,7 @@ variables. The step then runs the commands directly instead of the script:
     AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
     AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
     AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+    AWS_EC2_METADATA_DISABLED: 'true'
     ORG_ID: <your-org-id>
   run: |
     sf evidence collect --target-org evidence-org --sink s3 --archive s3://sf-evidence/acme-prod

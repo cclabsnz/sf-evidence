@@ -289,6 +289,14 @@ describe('doctor', () => {
       expect(row.name).not.toMatch(/writable/);
     });
 
+    it('does not call cloud credentials "not applicable" for an s3 sink', async () => {
+      const sink = new S3Sink({ bucket: 'evidence', prefix: 'p' }, R2, new MemoryObjectStore());
+      const row = (await runChecks(env({ sink }))).find((c) => c.name === 'Cloud credentials');
+      expect(row).toMatchObject({ level: 'ok', checked: false });
+      expect(row?.detail).toMatch(/AWS SDK default chain/);
+      expect(row?.detail).not.toMatch(/not applicable/);
+    });
+
     it('a sink that cannot be resolved (no AWS env) is a failed row, not a throw', async () => {
       const sink = () => resolveSink('s3', 's3://b/p', {}, { env: {}, store: new MemoryObjectStore() });
       const checks = await runChecks(env({ sink }));

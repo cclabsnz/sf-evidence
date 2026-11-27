@@ -99,10 +99,24 @@ export async function runChecks(env: DoctorEnv): Promise<Check[]> {
   checks.push(await loginHistoryCheck(env));
 
   // Listed, never omitted: a reader must be able to tell "passed" from "never looked".
-  for (const name of ['DuckDB httpfs/azure extensions', 'Cloud credentials', 'Licence file', 'Config file']) {
+  checks.push({ name: 'DuckDB httpfs/azure extensions', level: 'ok', detail: NOT_APPLICABLE, checked: false });
+  checks.push({ name: 'Cloud credentials', level: 'ok', detail: cloudCredentialsDetail(sink), checked: false });
+  for (const name of ['Licence file', 'Config file']) {
     checks.push({ name, level: 'ok', detail: NOT_APPLICABLE, checked: false });
   }
   return checks;
+}
+
+/**
+ * The s3 sink does use cloud credentials, so "not applicable" would be false for it. They are
+ * not checked on their own: the archive row's list call is the only use, and it reports failures.
+ */
+function cloudCredentialsDetail(sink: Sink | undefined): string {
+  if (sink === undefined) return 'not checked: the sink could not be set up';
+  if (sink.id === 's3') {
+    return "not checked separately; the archive row's list call uses the AWS SDK default chain";
+  }
+  return NOT_APPLICABLE;
 }
 
 function nodeCheck(version: string): Check {

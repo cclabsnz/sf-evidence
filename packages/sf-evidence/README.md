@@ -83,9 +83,9 @@ sf evidence collect --sink git --sign       # commit each manifest, signed with 
 | `--api-floor` | Refuse a collection spanning more than 7 days when fewer than this many daily API requests remain. On a source the archive already covers, only gap repair is refused; the routine incremental window always runs. Defaults to the larger of 5000 and 10% of the org's daily limit. |
 | `--dry-run` | Query the org and compute everything, but write nothing. |
 | `--fail-on-degraded` | Exit 1 instead of 4 when coverage was reduced, for strict CI. |
-| `--sink` | `local` (default) or `git`. |
+| `--sink` | `local` (default), `git` or `s3`. |
 | `--sign` | git sink only: sign each manifest commit with your own key. |
-| `--archive` | Archive root directory. Defaults to `./sf-evidence-archive`. |
+| `--archive` | Archive root directory, or `s3://<bucket>[/<prefix>]` with `--sink s3`. Defaults to `./sf-evidence-archive`. |
 
 Sources:
 
@@ -239,7 +239,7 @@ still archived: records, manifest and head are written before the commit is atte
 commit the working tree yourself; the chain is intact either way.
 
 `object-lock` is listed for completeness but is **not usable in this release** — it needs the
-`s3`/`azure` sinks, which are not built yet (see Limitations below).
+`azure` sink, and an `s3` anchor, neither of which is built (see Limitations below). The `s3` sink itself is built, but it has no anchor: R2 bucket locks are not one. See [Store the archive on Cloudflare R2](https://github.com/cclabsnz/sf-evidence/blob/main/docs/store-on-cloudflare-r2.md).
 
 `verify` always prints the "proves" / "does not prove" pair for whichever mode ran — on a
 clean result as well as a broken one — so its output can never be read as claiming more than
@@ -427,9 +427,10 @@ This release is intentionally narrow. Stated plainly, so it isn't discovered the
 - **Three sources**: `audit-trail` (Setup Audit Trail), `login-history` and `limits`. Login
   history has no usernames, and a backfill interrupted partway resumes without the API-budget
   check.
-- **Two sinks only**: `local` (plain filesystem) and `git`. `s3`, `azure` and `siem` are
-  specified but not implemented, and so is the `object-lock` anchor mode that depends on
-  `s3`/`azure`.
+- **Three sinks**: `local` (plain filesystem), `git` and `s3` (Cloudflare R2 or another
+  S3-compatible bucket). `azure` and `siem` are specified but not implemented, and so is the
+  `object-lock` anchor mode. `query` can't read an `s3` archive in place; copy it to a
+  folder first.
 - **NDJSON only.** No Parquet.
 - **`query` is a separate plugin, and its results are unverified.** It reads only
   chain-covered record files, but it does not check the chain: that is `verify`'s job. The

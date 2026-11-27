@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+- New sink, `s3`: store the archive on Cloudflare R2 or any S3-compatible bucket with
+  `--sink s3 --archive s3://<bucket>[/<prefix>]`, on `collect`, `verify`, `status`, `doctor`
+  and `explain`. The objects under the prefix have the same layout as a local archive, so
+  `aws s3 sync` gives you a folder that `verify --sink local` accepts. See
+  `docs/store-on-cloudflare-r2.md`.
+- Configuration is the AWS SDK's own. Point it at the service with `AWS_ENDPOINT_URL_S3`
+  (or `AWS_ENDPOINT_URL`) and supply credentials such as `AWS_ACCESS_KEY_ID` and
+  `AWS_SECRET_ACCESS_KEY`. The region is `AWS_REGION`, else `AWS_DEFAULT_REGION`, else `auto`
+  when an endpoint is set. The endpoint must be `https`; `http` is allowed for `localhost`
+  only.
+- sf-evidence never creates the bucket. When it's missing, the command prints
+  `npx wrangler r2 bucket create <bucket>` for R2, or `aws s3 mb s3://<bucket>` otherwise.
+- A manifest write that loses a race with another run now fails cleanly instead of
+  overwriting. A manifest upload that was retried after it had already gone through counts as
+  success.
+- Limit: `sf evidence query` can't read an `s3` archive in place. It tells you to
+  `aws s3 sync s3://<bucket>/<prefix> ./sf-evidence-copy` and then run it with
+  `--sink local --archive ./sf-evidence-copy`.
+- `explain` lists the endpoint host and the AWS credential providers for the `s3` sink.
+- R2 bucket locks are not an `object-lock` anchor, because an account admin can remove a
+  lock rule. `--anchor object-lock` is still not available.
+- Upgrade note: the engine now needs `@cclabsnz/sf-core` ^0.13.0 and depends on
+  `@aws-sdk/client-s3` pinned to 3.1168.0. The plugins depend on the engine at `^0.4.0`.
+
 ## 0.3.0 (2026-11-24)
 
 - Upgrade note: login history is now collected by default, so the default sources are

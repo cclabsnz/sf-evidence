@@ -119,6 +119,41 @@ Log in once as the user cron runs as (`sf org login jwt ...` as in step 2.5, or
 Cron doesn't alert anyone. Point your existing monitoring at the exit code or the log,
 because a job that stopped running looks the same as one that never started.
 
+## Writing to Cloudflare R2 instead of git
+
+The templates above collect into a git repository, and `run-sf-evidence.sh` expects one. If
+you'd rather keep the archive in a Cloudflare R2 bucket, follow
+[Store the archive on Cloudflare R2](store-on-cloudflare-r2.md) to create the bucket and an
+**Object Read & Write** token scoped to it, then give the job three secrets:
+
+| Secret | Value |
+|---|---|
+| `AWS_ACCESS_KEY_ID` | The token's Access Key ID. |
+| `AWS_SECRET_ACCESS_KEY` | The token's Secret Access Key. |
+| `AWS_ENDPOINT_URL_S3` | `https://<account-id>.r2.cloudflarestorage.com` |
+
+On GitHub Actions, add them as repository secrets and pass them to the step as environment
+variables. The step then runs the commands directly instead of the script:
+
+```yaml
+- name: Collect to R2
+  env:
+    AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+    AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+    AWS_ENDPOINT_URL_S3: ${{ secrets.AWS_ENDPOINT_URL_S3 }}
+  run: |
+    sf evidence collect --target-org evidence-org --sink s3 --archive s3://sf-evidence/acme-prod
+    sf evidence status --org-id "$ORG_ID" --sink s3 --archive s3://sf-evidence/acme-prod
+    sf evidence verify --org-id "$ORG_ID" --sink s3 --archive s3://sf-evidence/acme-prod
+```
+
+Change the bucket, prefix and `evidence-org` to your own, and set `ORG_ID` to your org id.
+Each command's exit code means what it does in the table above. Because the run is a plain
+shell step, a nonzero exit fails the step at the first command that returns one. The
+script's warn-versus-fail policy for exit 4 isn't applied here, so add it yourself if you
+want exit 4 from `status` or `verify` to stay a warning. The archive never leaves R2, so
+there is no push step and no branch protection to configure.
+
 ## What the job's result means
 
 The run fails, and so turns your CI red, only when someone needs to act:

@@ -35,12 +35,19 @@ is close to being deleted.
 | | |
 |---|---|
 | Sources | `audit-trail` (Setup Audit Trail) and `login-history` (Login History), collected by default; `limits` (org limits, sampled each run), opt in |
-| Sinks | `local` filesystem, `git` (with optional signed commits) |
+| Sinks | `local` filesystem, `git` (with optional signed commits), `s3` (Cloudflare R2 or any S3-compatible bucket) |
 | Commands | `collect`, `status`, `verify`, `explain`, `doctor`, and `query` in a separate plugin |
 | Format | NDJSON records, JCS + SHA-256 hash chain, Merkle root per source |
 
-S3 with Object Lock, Parquet and rule packs are specified but not built
-yet.
+The Object Lock anchor, Parquet and rule packs are specified but not built yet.
+
+## Store the archive in a bucket
+
+`--sink s3 --archive s3://<bucket>/<prefix>` writes the same archive to Cloudflare R2 or
+another S3-compatible bucket, so it lives in storage you control instead of a folder or git
+repository. [Store the archive on Cloudflare R2](docs/store-on-cloudflare-r2.md) covers the
+bucket, a scoped token, the three environment variables and an auditor's read-only access.
+`query` can't read a bucket in place: copy it down first. The guide shows how.
 
 ## Ask the archive questions in SQL
 

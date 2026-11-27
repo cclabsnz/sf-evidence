@@ -13,7 +13,7 @@
 // Archive reading — the only component permitted to assume the archive's on-disk layout
 // (SPEC.md §3.1, §5.1).
 export { ArchiveReader, type SourceSummary } from './archive/reader.js';
-export { resolveQueryFiles, type QueryFiles } from './archive/queryFiles.js';
+export { queryRefusal, resolveQueryFiles, type QueryFiles } from './archive/queryFiles.js';
 // The org id rule, so `query` can refuse a malformed --org-id as a usage error up front.
 export { isOrgId } from './sinks/layout.js';
 // The query views as data, and their compilation to DuckDB (design §5.5).

@@ -139,10 +139,15 @@ function describeDestinations(args: ExplainArgs): Destination[] {
       continue;
     }
     // An object-store sink names its endpoint, which is the host a reviewer must allow-list.
-    const url = new URL(d.endpoint);
+    let url: URL | undefined;
+    try {
+      url = new URL(d.endpoint);
+    } catch {
+      // Unparseable: show the sink's location rather than crash the one command that must always run.
+    }
     destinations.push({
-      host: url.host,
-      protocol: url.protocol === 'http:' ? 'http' : 'https',
+      host: url?.host ?? d.location,
+      protocol: url?.protocol === 'http:' ? 'http' : 'https',
       purpose: 'Archive read and write (S3 API).',
       credentialSource: d.credentialSource,
     });

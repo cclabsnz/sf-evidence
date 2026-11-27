@@ -23,6 +23,14 @@ export interface QueryFiles {
   rejectedPaths: number;
 }
 
+/** Why a sink with no local root cannot be queried, and what to do instead. Shared with the query command. */
+export function queryRefusal(sink: Sink): string {
+  return (
+    `The ${sink.id} sink can't be queried in place. Copy the archive locally first: ` +
+    `aws s3 sync ${sink.describe().location} ./sf-evidence-copy, then run query with --sink local --archive ./sf-evidence-copy.`
+  );
+}
+
 async function orgLabel(sink: Sink, orgId: string): Promise<string | null> {
   try {
     const v: unknown = JSON.parse((await sink.readFile(orgJsonPath(orgId))).toString('utf8'));
@@ -44,11 +52,7 @@ async function orgLabel(sink: Sink, orgId: string): Promise<string | null> {
 export async function resolveQueryFiles(sink: Sink, orgIds: string[]): Promise<QueryFiles> {
   const root = sink.queryRoot();
   if (root === null) {
-    const where = sink.describe().location;
-    throw new Error(
-      `The ${sink.id} sink can't be queried in place. Copy the archive locally first: ` +
-        `aws s3 sync ${where} ./sf-evidence-copy, then run query with --sink local --archive ./sf-evidence-copy.`,
-    );
+    throw new Error(queryRefusal(sink));
   }
   const sets = new Map<SourceId, Set<string>>();
   const orgLabels: Record<string, string | null> = {};

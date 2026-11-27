@@ -313,4 +313,14 @@ describe('s3 sink explanation', () => {
     expect(d[0]!.purpose).toMatch(/Only if/);
     expect(e.destinations).toHaveLength(3);
   });
+
+  it('falls back to the location when the endpoint is not a URL', () => {
+    const odd = new S3Sink(
+      { bucket: 'b', prefix: 'p' },
+      { endpoint: 'not a url', region: 'auto', custom: true },
+      new MemoryObjectStore(),
+    );
+    const x = buildExplanation({ sources: ['audit-trail'], sinks: [odd], instanceUrl: 'https://example.my.salesforce.com' });
+    expect(x.destinations.some((d) => d.host === 's3://b/p')).toBe(true);
+  });
 });

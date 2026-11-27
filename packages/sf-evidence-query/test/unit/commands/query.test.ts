@@ -117,6 +117,19 @@ describe('sf evidence query', () => {
   const orgA = ['--org-id', FIXTURE.orgA];
   const out = (): string => logged.join('\n');
 
+  it('--sink s3 refuses with the sync guidance before any S3 request or credentials', async () => {
+    const prev = process.env.AWS_REGION;
+    process.env.AWS_REGION = 'ap-southeast-2';
+    try {
+      const { error, exit } = await query([...orgA, '--view', 'setup_changes', '--sink', 's3'], undefined, 's3://b/p');
+      expect(exit).not.toBe(EXIT.OK);
+      expect(error?.message).toContain('aws s3 sync s3://b/p');
+    } finally {
+      if (prev === undefined) delete process.env.AWS_REGION;
+      else process.env.AWS_REGION = prev;
+    }
+  });
+
   it('--view setup_changes --format json gives org A rows ordered by occurred_at_utc, with the orphan warning', async () => {
     const { result, exit } = await query([...orgA, '--view', 'setup_changes', '--format', 'json']);
 

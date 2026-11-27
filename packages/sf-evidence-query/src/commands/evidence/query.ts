@@ -6,6 +6,7 @@ import {
   EXIT,
   VIEWS,
   isOrgId,
+  queryRefusal,
   resolveQueryFiles,
   resolveSink,
   setExitCode,
@@ -176,6 +177,8 @@ failed · 2 usage error, including an --org-id that is not an 18-character org i
     let session: QuerySession | undefined;
     try {
       const sink = resolveSink(flags.sink, flags.archive);
+      // Before checkReadable(): a sink with no local root makes no request and needs no credentials to say so.
+      if (sink.queryRoot() === null) throw failure(queryRefusal(sink), 'NoArchive');
       // Not init(): that asks for write access, and query only reads, so a read-only archive must work.
       await sink.checkReadable();
       // The resolved root, so the message names the directory actually consulted, not a relative flag.

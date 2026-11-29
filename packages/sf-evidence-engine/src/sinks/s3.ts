@@ -46,6 +46,8 @@ export class S3Sink implements Sink {
     private readonly location: S3Location,
     private readonly endpoint: S3Endpoint,
     store: ObjectStore | (() => Promise<ObjectStore>),
+    /** What describe() reports as the credential's origin; never a key value. */
+    private readonly credentialSource: () => string = () => 'AWS SDK default chain',
   ) {
     // Empty segments dropped, so a hand-built prefix with stray slashes can never put `//` or a
     // leading `/` in a key.
@@ -61,7 +63,7 @@ export class S3Sink implements Sink {
       note: 'S3-compatible object storage',
       endpoint: this.endpoint.endpoint,
       ...this.contactedHost(),
-      credentialSource: 'AWS SDK default chain',
+      credentialSource: this.credentialSource(),
       anchors: this.capabilities.anchors,
     };
   }

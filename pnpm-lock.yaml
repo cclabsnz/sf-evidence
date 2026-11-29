@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@cclabsnz/sf-core': file:../../sf-core
+
 importers:
 
   .: {}
@@ -11,8 +14,8 @@ importers:
   packages/sf-evidence:
     dependencies:
       '@cclabsnz/sf-core':
-        specifier: ^0.13.0
-        version: 0.13.0(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
+        specifier: file:../../../../sf-core
+        version: file:../../sf-core(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
       '@cclabsnz/sf-evidence-engine':
         specifier: workspace:^
         version: link:../sf-evidence-engine
@@ -60,8 +63,11 @@ importers:
         specifier: 3.1168.0
         version: 3.1168.0
       '@cclabsnz/sf-core':
-        specifier: ^0.13.0
-        version: 0.13.0(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
+        specifier: file:../../../../sf-core
+        version: file:../../sf-core(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       '@jest/globals':
         specifier: ^30.4.1
@@ -87,6 +93,9 @@ importers:
 
   packages/sf-evidence-query:
     dependencies:
+      '@cclabsnz/sf-core':
+        specifier: file:../../../../sf-core
+        version: file:../../sf-core(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
       '@cclabsnz/sf-evidence-engine':
         specifier: workspace:^
         version: link:../sf-evidence-engine
@@ -103,9 +112,6 @@ importers:
         specifier: ^13
         version: 13.0.4(@types/node@26.4.0)
     devDependencies:
-      '@cclabsnz/sf-core':
-        specifier: ^0.13.0
-        version: 0.13.0(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)
       '@jest/globals':
         specifier: ^30.4.1
         version: 30.5.0
@@ -378,8 +384,8 @@ packages:
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
 
-  '@cclabsnz/sf-core@0.13.0':
-    resolution: {integrity: sha512-Ezap6/QnaaNbXgRkSYO1cXVmT/Fr9QMFki3TbuRtPWsX8KJQic3WC69tG5zJnNUcJ+lRXXJbSVfQx7ROHPTR3A==}
+  '@cclabsnz/sf-core@file:../../sf-core':
+    resolution: {directory: ../../sf-core, type: directory}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@aws-sdk/client-s3': '>=3.1168.0 <4'
@@ -3124,6 +3130,11 @@ packages:
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   yargs-parser@21.1.1:
     resolution: {integrity: sha512-tVpsJW7DdjecAiFpbIB1e3qxIQsE6NoPc5/eTdrbbIC4h0LVsWhnoa3g+m2HclBIujHzsxZ4VJVA+GUuc2/LBw==}
     engines: {node: '>=12'}
@@ -3518,7 +3529,7 @@ snapshots:
 
   '@bcoe/v8-coverage@0.2.3': {}
 
-  '@cclabsnz/sf-core@0.13.0(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)':
+  '@cclabsnz/sf-core@file:../../sf-core(@aws-sdk/client-s3@3.1168.0)(@salesforce/core@9.1.9)':
     dependencies:
       ajv: 8.20.0
     optionalDependencies:
@@ -6500,6 +6511,8 @@ snapshots:
   y18n@5.0.8: {}
 
   yallist@3.1.1: {}
+
+  yaml@2.9.1: {}
 
   yargs-parser@21.1.1: {}
 

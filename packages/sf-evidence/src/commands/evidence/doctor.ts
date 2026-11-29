@@ -8,7 +8,8 @@ import {
   type Check,
   type DoctorEnv,
 } from '@cclabsnz/sf-evidence-engine';
-import { API_VERSION, DEFAULT_ARCHIVE, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { API_VERSION, configSearchPaths, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings } from '../../lib/settings.js';
 import { gitConfig, readVersions, which } from '../../lib/doctorEnv.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 
@@ -62,23 +63,31 @@ Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
       helpValue: '<alias or username>',
     }),
     'org-id': Flags.string({ summary: 'Also read the chain head for this org id partition.' }),
-    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
-    sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
+    sink: Flags.string({ summary: 'Sink holding the archive. Defaults to the config file, else local.' }),
   };
 
   public async run(): Promise<DoctorResult> {
     const { flags } = await this.parse(EvidenceDoctor);
     const target = flags['target-org'];
+    const settings = await commandSettings(this, flags);
 
     const checks = await runChecks({
       nodeVersion: process.version,
       versions: await readVersions(),
       // A function, so a sink that cannot be resolved (s3 with no AWS_REGION or
       // AWS_ENDPOINT_URL_S3) is a failed row with the reason, not a crash.
-      sink: () => resolveSink(flags.sink, flags.archive),
+      sink: () => resolveSink(settings.sink, settings.archive, {}, { config: settings.config }),
       orgId: flags['org-id'],
       which,
-      gitConfig: (key) => gitConfig(flags.archive, key),
+      gitConfig: (key) => gitConfig(settings.archive, key),
+      configFile: settings.loaded
+        ? { path: settings.loaded.path }
+        : { path: null, searched: configSearchPaths(process.env, process.cwd(), process.platform) },
       extraChecks: () => this.hookChecks(),
       orgNow: target ? () => this.orgClock(target) : undefined,
       probeLoginHistory: target ? () => this.probeLoginHistory(target) : undefined,

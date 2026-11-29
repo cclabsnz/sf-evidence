@@ -10,7 +10,8 @@ import {
   type StatusRow,
   type TimeWindow,
 } from '@cclabsnz/sf-evidence-engine';
-import { DEFAULT_ARCHIVE, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings } from '../../lib/settings.js';
 
 /**
  * One source in the JSON result (SPEC.md §8.4, plus `kind`, `pending`, `lost` and `stale`
@@ -95,8 +96,12 @@ exit code until it puts the source at risk.`;
 
   public static readonly flags = {
     'org-id': Flags.string({ summary: 'Org id partition to report on.', required: true }),
-    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
-    sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
+    sink: Flags.string({ summary: 'Sink holding the archive. Defaults to the config file, else local.' }),
     source: Flags.string({
       summary: 'Sources to report on (comma-separated). Defaults to every source in the archive.',
       helpValue: 'audit-trail,limits',
@@ -113,7 +118,8 @@ exit code until it puts the source at risk.`;
     const { flags } = await this.parse(EvidenceStatus);
     const windowDays = flags.window;
 
-    const sink = resolveSink(flags.sink, flags.archive);
+    const settings = await commandSettings(this, flags);
+    const sink = resolveSink(settings.sink, settings.archive, {}, { config: settings.config });
     await sink.init();
 
     const orgId = flags['org-id'];

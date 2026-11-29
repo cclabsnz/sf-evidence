@@ -289,6 +289,23 @@ describe('doctor', () => {
       expect(row.name).not.toMatch(/writable/);
     });
 
+    it('Config file row shows the path used', async () => {
+      const row = (await runChecks(env({ configFile: { path: '/home/a/.config/sf-evidence/config.yaml' } }))).find((c) => c.name === 'Config file');
+      expect(row).toMatchObject({ level: 'ok', checked: true });
+      expect(row?.detail).toContain('/home/a/.config/sf-evidence/config.yaml');
+    });
+
+    it('Config file row says none found, listing where it looked', async () => {
+      const row = (await runChecks(env({ configFile: { path: null, searched: ['/w/sf-evidence.yaml', '/h/config.yaml'] } }))).find((c) => c.name === 'Config file');
+      expect(row).toMatchObject({ level: 'ok', checked: true });
+      expect(row?.detail).toBe('none found (looked in /w/sf-evidence.yaml, /h/config.yaml)');
+    });
+
+    it('Config file row stays unchecked when the host supplied nothing', async () => {
+      const row = (await runChecks(env({}))).find((c) => c.name === 'Config file');
+      expect(row).toMatchObject({ checked: false, detail: NA });
+    });
+
     it('does not call cloud credentials "not applicable" for an s3 sink', async () => {
       const sink = new S3Sink({ bucket: 'evidence', prefix: 'p' }, R2, new MemoryObjectStore());
       const row = (await runChecks(env({ sink }))).find((c) => c.name === 'Cloud credentials');

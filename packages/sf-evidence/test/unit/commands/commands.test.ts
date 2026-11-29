@@ -466,7 +466,8 @@ describe('sf evidence commands', () => {
       const cmd = new EvidenceCollect(['--sink', 'local,git', '--archive', root], config);
       expect(cmd).toBeInstanceOf(EvidenceCollect);
       // resolveSinks is the guard; the command wires --sink straight into it.
-      expect(EvidenceCollect.flags.sink.default).toBe('local');
+      // No flag default: an absent --sink is resolved from the config file, else 'local'.
+      expect(EvidenceCollect.flags.sink.default).toBeUndefined();
       expect(EvidenceCollect.flags.source.default).toBe('audit-trail,login-history');
       expect(EvidenceCollect.flags.sign).toBeDefined();
     });
@@ -631,6 +632,60 @@ describe('sf evidence commands', () => {
       const cmd = capture(new EvidenceExplain(['--archive', root], config));
       await cmd.run();
       expect(process.exitCode).toBeUndefined();
+    });
+  });
+  describe('config file', () => {
+    async function configAt(body: string): Promise<string> {
+      const file = join(root, 'cfg.yaml');
+      await writeFile(file, body);
+      return file;
+    }
+
+    it('names the config it used, through this.log', async () => {
+      const file = await configAt(`sink: local\narchive: ${root}\n`);
+      await capture(new EvidenceExplain(['--config', file], config)).run();
+      expect(logged[0]).toBe(`using config ${file}: local archive ${root}`);
+    });
+
+    it('says so when there is no config, and --sink given prints no notice', async () => {
+      const empty = await mkdtemp(join(tmpdir(), 'sf-evidence-nocfg-'));
+      const prev = { cwd: process.cwd(), xdg: process.env.XDG_CONFIG_HOME };
+      process.chdir(empty);
+      process.env.XDG_CONFIG_HOME = join(empty, 'xdg');
+      try {
+        await capture(new EvidenceExplain([], config)).run();
+        expect(logged[0]).toBe('no config: local archive at ./sf-evidence-archive');
+        logged.length = 0;
+        await capture(new EvidenceExplain(['--sink', 'local'], config)).run();
+        expect(logged[0]).toBe('QUERIES');
+      } finally {
+        process.chdir(prev.cwd);
+        if (prev.xdg === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = prev.xdg;
+        await rm(empty, { recursive: true, force: true });
+      }
+    });
+
+    it('prints no notice under --json', async () => {
+      const file = await configAt(`sink: local\narchive: ${root}\n`);
+      const cmd = capture(new EvidenceExplain(['--config', file], config));
+      (cmd as unknown as { jsonEnabled: () => boolean }).jsonEnabled = () => true;
+      await cmd.run();
+      expect(out()).not.toContain('using config');
+    });
+
+    it('a --config path that does not exist is a usage error naming it', async () => {
+      const cmd = capture(new EvidenceExplain(['--config', join(root, 'missing.yaml')], config));
+      await expect(cmd.run()).rejects.toMatchObject({
+        message: expect.stringContaining('missing.yaml'),
+        exitCode: EXIT.USAGE,
+      });
+    });
+
+    it('--sink beats the config, which is not inherited for the archive either', async () => {
+      const file = await configAt('sink: s3\narchive: s3://b/p\n');
+      const cmd = capture(new EvidenceVerify(['--config', file, '--sink', 'local', '--archive', root, '--explain-algorithm'], config));
+      await expect(cmd.run()).resolves.toMatchObject({ mode: 'explain-algorithm' });
     });
   });
 });

@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { SfCommand, Flags } from '@salesforce/sf-plugins-core';
 import { SfError } from '@salesforce/core';
 import {
-  DEFAULT_ARCHIVE,
   EXIT,
   VIEWS,
   isOrgId,
@@ -12,6 +11,7 @@ import {
   setExitCode,
   type ViewDefinition,
 } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings } from '../../settings.js';
 import { QueryEngineUnavailable, openQuerySession, type QuerySession } from '../../duckdb/session.js';
 import { StatementRejected, errorMessage } from '../../duckdb/guard.js';
 import { csvLines, ndjsonLines, tableLines, toJsonRows, type Column, type OutputFormat } from '../../format.js';
@@ -132,8 +132,12 @@ failed · 2 usage error, including an --org-id that is not an 18-character org i
     }),
     'org-id': Flags.string({ summary: 'Org id partition to query.', exactlyOne: ['org-id', 'all-orgs'] }),
     'all-orgs': Flags.boolean({ summary: 'Query every org in the archive.', exactlyOne: ['org-id', 'all-orgs'] }),
-    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.', default: DEFAULT_ARCHIVE }),
-    sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
+    sink: Flags.string({ summary: 'Sink holding the archive. Defaults to the config file, else local.' }),
     from: Flags.string({
       summary: 'With --view: only rows at or after this UTC date or ISO timestamp.',
       helpValue: '<date>',
@@ -174,18 +178,19 @@ failed · 2 usage error, including an --org-id that is not an 18-character org i
     }
     const sql = await this.statement(flags);
 
+    const settings = await commandSettings(this, flags);
     let session: QuerySession | undefined;
     try {
       // Before resolveSink: an s3 archive is refused without resolving an endpoint, so the
       // refusal needs no AWS_REGION, no endpoint and no credentials.
-      if (flags.sink === 's3' && flags.archive.startsWith('s3://')) throw failure(queryRefusal(flags.archive), 'NoArchive');
-      const sink = resolveSink(flags.sink, flags.archive);
+      if (settings.sink === 's3' && settings.archive.startsWith('s3://')) throw failure(queryRefusal(settings.archive), 'NoArchive');
+      const sink = resolveSink(settings.sink, settings.archive, {}, { config: settings.config });
       // Before checkReadable(): a sink with no local root makes no request and needs no credentials to say so.
       if (sink.queryRoot() === null) throw failure(queryRefusal(sink), 'NoArchive');
       // Not init(): that asks for write access, and query only reads, so a read-only archive must work.
       await sink.checkReadable();
       // The resolved root, so the message names the directory actually consulted, not a relative flag.
-      const where = sink.queryRoot() ?? flags.archive;
+      const where = sink.queryRoot() ?? settings.archive;
       const orgIds = flags['all-orgs'] ? await sink.listOrgs() : [orgId!];
       // Without these, an archive with nothing to read is exit 0 and zero rows, which reads as
       // "no events" when the truth is "wrong --org-id or wrong --archive".

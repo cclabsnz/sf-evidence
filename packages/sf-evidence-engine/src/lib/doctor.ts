@@ -49,6 +49,11 @@ export interface DoctorEnv {
    * Absent or empty means no such plugin answered, and doctor says the engine is not installed.
    */
   extraChecks?(): Promise<Check[]>;
+  /**
+   * The config file in effect: its path, or `null` with the places searched. Absent means the
+   * host did not look, and the row stays "not applicable".
+   */
+  configFile?: { path: string | null; searched?: string[] };
   /** The org's clock. Supplied only when an org was named; absent means skew was not measured. */
   orgNow?(): Promise<Date>;
   /**
@@ -101,10 +106,16 @@ export async function runChecks(env: DoctorEnv): Promise<Check[]> {
   // Listed, never omitted: a reader must be able to tell "passed" from "never looked".
   checks.push({ name: 'DuckDB httpfs/azure extensions', level: 'ok', detail: NOT_APPLICABLE, checked: false });
   checks.push({ name: 'Cloud credentials', level: 'ok', detail: cloudCredentialsDetail(sink), checked: false });
-  for (const name of ['Licence file', 'Config file']) {
-    checks.push({ name, level: 'ok', detail: NOT_APPLICABLE, checked: false });
-  }
+  checks.push({ name: 'Licence file', level: 'ok', detail: NOT_APPLICABLE, checked: false });
+  checks.push(configFileCheck(env.configFile));
   return checks;
+}
+
+function configFileCheck(found: DoctorEnv['configFile']): Check {
+  if (found === undefined) return { name: 'Config file', level: 'ok', detail: NOT_APPLICABLE, checked: false };
+  const detail =
+    found.path !== null ? `using ${found.path}` : `none found (looked in ${(found.searched ?? []).join(', ')})`;
+  return { name: 'Config file', level: 'ok', detail, checked: true };
 }
 
 /**

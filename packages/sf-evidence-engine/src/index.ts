@@ -92,6 +92,28 @@ export { GitSink, type GitSinkOptions } from './sinks/git.js';
 // those flags (`collect`, `query`) resolves them identically.
 export { DEFAULT_ARCHIVE, resolveSink, resolveSinks, type SinkResolveDeps, type SinkResolveOptions } from './sinks/resolve.js';
 
+// Config file and credential resolution (guided R2 setup). The engine never imports the
+// Cloudflare client: `S3Credentials` is structural, and only `init` talks to api.cloudflare.com.
+export {
+  configSearchPaths,
+  describeConfigChoice,
+  loadCommandSettings,
+  loadConfig,
+  resolveArchiveSettings,
+  userConfigPath,
+  writeConfig,
+  type ArchiveSettings,
+  type CommandSettings,
+  type EvidenceConfig,
+  type LoadedConfig,
+} from './config/config.js';
+export {
+  resolveS3Credentials,
+  type CredentialStore,
+  type S3CredentialSource,
+  type S3Credentials,
+} from './config/credentials.js';
+
 // Collection path, for hosts that write archives.
 export {
   runCollect,

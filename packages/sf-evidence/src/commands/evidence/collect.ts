@@ -11,7 +11,8 @@ import {
 import { buildClients } from '../../lib/wire.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 import { resolveOrgId } from '@cclabsnz/sf-evidence-engine';
-import { DEFAULT_ARCHIVE, resolveSinks } from '@cclabsnz/sf-evidence-engine';
+import { resolveSinks } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings } from '../../lib/settings.js';
 import { exitCodeFor } from '../../lib/flags.js';
 import { setExitCode } from '@cclabsnz/sf-evidence-engine';
 import type { SourceId } from '@cclabsnz/sf-evidence-engine';
@@ -49,13 +50,15 @@ full available window; every run after that is idempotent and adds only what is 
       helpValue: 'audit-trail|login-history|limits',
     }),
     sink: Flags.string({
-      summary: 'Sinks to write to (comma-separated).',
-      default: 'local',
+      summary: 'Sinks to write to (comma-separated). Defaults to the config file, else local.',
       helpValue: 'local|git|s3',
     }),
     archive: Flags.string({
-      summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3.',
-      default: DEFAULT_ARCHIVE,
+      summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.',
+    }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
     }),
     since: Flags.string({
       summary:
@@ -106,7 +109,8 @@ full available window; every run after that is idempotent and adds only what is 
     // Sinks first, and before any query: two canonical sinks on one archive root, or an
     // archive root that does not exist, are configuration errors this should refuse on
     // rather than discover halfway through a write.
-    const sinks = resolveSinks(flags.sink.split(','), flags.archive, { sign: flags.sign });
+    const settings = await commandSettings(this, flags);
+    const sinks = resolveSinks(settings.sink.split(','), settings.archive, { sign: flags.sign }, { config: settings.config });
     for (const sink of sinks) await sink.init();
 
     // Pinned to the engine's API version: records and `explain` claim it, and an org's own

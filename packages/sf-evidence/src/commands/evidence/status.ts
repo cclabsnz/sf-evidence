@@ -11,7 +11,7 @@ import {
   type TimeWindow,
 } from '@cclabsnz/sf-evidence-engine';
 import { resolveSink } from '@cclabsnz/sf-evidence-engine';
-import { commandSettings } from '../../lib/settings.js';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 
 /**
  * One source in the JSON result (SPEC.md §8.4, plus `kind`, `pending`, `lost` and `stale`
@@ -119,7 +119,7 @@ exit code until it puts the source at risk.`;
     const windowDays = flags.window;
 
     const settings = await commandSettings(this, flags);
-    const sink = resolveSink(settings.sink, settings.archive, {}, { config: settings.config });
+    const sink = resolveSink(settings.sink, settings.archive, {}, await sinkDeps(settings));
     await sink.init();
 
     const orgId = flags['org-id'];

@@ -1,5 +1,6 @@
 import { SfError } from '@salesforce/core';
-import { EXIT, loadCommandSettings, type CommandSettings } from '@cclabsnz/sf-evidence-engine';
+import { EXIT, loadCommandSettings, type CommandSettings, type SinkResolveDeps } from '@cclabsnz/sf-evidence-engine';
+import { loadKeychainStore } from './keychain.js';
 
 /**
  * `--sink`, `--archive` and the config file settled into one answer, with the "which config did
@@ -18,4 +19,13 @@ export async function commandSettings(
   }
   if (settings.notice !== null && !cmd.jsonEnabled()) cmd.log(settings.notice);
   return settings;
+}
+
+/**
+ * What `resolveSink` needs from the settings: the config, and the OS-keychain store when an s3
+ * sink is in use. The native keychain module is loaded only then; local and git never need it.
+ */
+export async function sinkDeps(settings: CommandSettings): Promise<SinkResolveDeps> {
+  const s3 = settings.sink.split(',').some((id) => id.trim() === 's3');
+  return { config: settings.config, credentialStore: s3 ? await loadKeychainStore() : undefined };
 }

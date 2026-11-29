@@ -57,6 +57,14 @@ if (s3 !== '3.1168.0') fail(`expected engine @aws-sdk/client-s3 3.1168.0 (exact)
 for (const name of ['engine', 'cli']) {
   if (read(name).includes('@duckdb/')) fail(`packed ${name} package.json mentions @duckdb/`);
 }
+
+// The OS keychain module is native and optional: a CLI-only optional dependency, pinned exactly,
+// so a platform without a prebuilt binary still installs the plugin. The engine never needs it.
+const cli = JSON.parse(read('cli'));
+const keyring = cli.optionalDependencies?.['@napi-rs/keyring'];
+if (keyring !== '2.1.2') fail(`expected cli optionalDependencies @napi-rs/keyring 2.1.2 (exact), found ${keyring}`);
+if (cli.dependencies?.['@napi-rs/keyring'] !== undefined) fail('packed cli lists @napi-rs/keyring under dependencies');
+if (read('engine').includes('@napi-rs/keyring')) fail('packed engine package.json mentions @napi-rs/keyring');
 NODE
 
 echo "pack ok"

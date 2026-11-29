@@ -12,7 +12,7 @@ import { buildClients } from '../../lib/wire.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 import { resolveOrgId } from '@cclabsnz/sf-evidence-engine';
 import { resolveSinks } from '@cclabsnz/sf-evidence-engine';
-import { commandSettings } from '../../lib/settings.js';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { exitCodeFor } from '../../lib/flags.js';
 import { setExitCode } from '@cclabsnz/sf-evidence-engine';
 import type { SourceId } from '@cclabsnz/sf-evidence-engine';
@@ -110,7 +110,7 @@ full available window; every run after that is idempotent and adds only what is 
     // archive root that does not exist, are configuration errors this should refuse on
     // rather than discover halfway through a write.
     const settings = await commandSettings(this, flags);
-    const sinks = resolveSinks(settings.sink.split(','), settings.archive, { sign: flags.sign }, { config: settings.config });
+    const sinks = resolveSinks(settings.sink.split(','), settings.archive, { sign: flags.sign }, await sinkDeps(settings));
     for (const sink of sinks) await sink.init();
 
     // Pinned to the engine's API version: records and `explain` claim it, and an org's own

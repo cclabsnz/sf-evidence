@@ -2,7 +2,7 @@ import { SfCommand, Flags } from '@salesforce/sf-plugins-core';
 import { verifyChain, type VerifyReport } from '@cclabsnz/sf-evidence-engine';
 import { type AnchorMode } from '@cclabsnz/sf-evidence-engine';
 import { resolveSink } from '@cclabsnz/sf-evidence-engine';
-import { commandSettings } from '../../lib/settings.js';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { setExitCode } from '@cclabsnz/sf-evidence-engine';
 import {
   ALGORITHM,
@@ -93,7 +93,7 @@ mode does and does not prove.`;
     const settings = await commandSettings(this, flags);
     const sink = resolveSink(settings.sink, settings.archive, {
       requireSigned: flags['require-signed'],
-    }, { config: settings.config });
+    }, await sinkDeps(settings));
     await sink.init();
 
     const anchor = flags.anchor as AnchorMode;

@@ -9,7 +9,7 @@ import {
   type DoctorEnv,
 } from '@cclabsnz/sf-evidence-engine';
 import { API_VERSION, configSearchPaths, resolveSink } from '@cclabsnz/sf-evidence-engine';
-import { commandSettings } from '../../lib/settings.js';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { gitConfig, readVersions, which } from '../../lib/doctorEnv.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 
@@ -75,13 +75,14 @@ Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
     const { flags } = await this.parse(EvidenceDoctor);
     const target = flags['target-org'];
     const settings = await commandSettings(this, flags);
+    const deps = await sinkDeps(settings);
 
     const checks = await runChecks({
       nodeVersion: process.version,
       versions: await readVersions(),
       // A function, so a sink that cannot be resolved (s3 with no AWS_REGION or
       // AWS_ENDPOINT_URL_S3) is a failed row with the reason, not a crash.
-      sink: () => resolveSink(settings.sink, settings.archive, {}, { config: settings.config }),
+      sink: () => resolveSink(settings.sink, settings.archive, {}, deps),
       orgId: flags['org-id'],
       which,
       gitConfig: (key) => gitConfig(settings.archive, key),

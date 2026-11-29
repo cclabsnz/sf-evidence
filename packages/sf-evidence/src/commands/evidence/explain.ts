@@ -1,7 +1,7 @@
 import { SfCommand, Flags } from '@salesforce/sf-plugins-core';
 import { buildExplanation, type Explanation } from '@cclabsnz/sf-evidence-engine';
 import { resolveSink } from '@cclabsnz/sf-evidence-engine';
-import { commandSettings } from '../../lib/settings.js';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import type { SourceId } from '@cclabsnz/sf-evidence-engine';
 
 const WINDOW_NOTE =
@@ -41,9 +41,11 @@ who has to sign off on running this, so they do not have to read the source firs
     const { flags } = await this.parse(EvidenceExplain);
 
     const settings = await commandSettings(this, flags);
+    // The keychain module is loaded so the credential source can be named; no entry is read.
+    const deps = await sinkDeps(settings);
     const explanation = buildExplanation({
       sources: flags.source.split(',').map((s) => s.trim()) as SourceId[],
-      sinks: settings.sink.split(',').map((id) => resolveSink(id.trim(), settings.archive, {}, { config: settings.config })),
+      sinks: settings.sink.split(',').map((id) => resolveSink(id.trim(), settings.archive, {}, deps)),
       instanceUrl: flags['instance-url'],
     });
 

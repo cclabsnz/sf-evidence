@@ -55,10 +55,14 @@
   "dependencies": {
     "@cclabsnz/sf-core": "^0.14.0",
     "@cclabsnz/sf-evidence-engine": "workspace:^",
+    "@inquirer/input": "5.1.4",
     "@oclif/core": "^5",
     "@salesforce/core": "^9",
     "@salesforce/sf-plugins-core": "^13",
     "zod": "^4"
+  },
+  "optionalDependencies": {
+    "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.1",

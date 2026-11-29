@@ -599,10 +599,22 @@ describe('runInitS3', () => {
       const h = harness({ answers: YES_ALL, deps: { env: ENV } });
       await runInitS3(h.deps);
       const out = h.logs.join('\n');
-      expect(out).toMatch(/AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);
+      expect(out).toMatch(/Warning: .*AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);
       expect(out).toContain('AWS_ENDPOINT_URL_S3');
       expect(out).toMatch(/override/i);
       expect(out).not.toMatch(/AKIAMADEUPENV|made-up-env-secret|made-up-endpoint/);
+      // The Next line does not contradict the warning.
+      const next = h.logs.find((l) => l.startsWith('Next:'))!;
+      expect(next).toContain('Once those variables are unset, it uses');
+    });
+
+    it('goes through warn when the command supplies it, so --json keeps stdout clean', async () => {
+      const warned: string[] = [];
+      const h = harness({ answers: YES_ALL, deps: { env: ENV, warn: (l) => warned.push(l) } });
+      await runInitS3(h.deps);
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatch(/AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.*override/);
+      expect(h.logs.join('\n')).not.toMatch(/override/i);
     });
 
     it('warns in the non-interactive check too, for AWS_ENDPOINT_URL alone', async () => {
@@ -623,6 +635,7 @@ describe('runInitS3', () => {
         const h = harness({ answers: YES_ALL, deps: { env } });
         await runInitS3(h.deps);
         expect(h.logs.join('\n')).not.toMatch(/override/i);
+        expect(h.logs.find((l) => l.startsWith('Next:'))).toMatch(/^Next: run sf evidence collect --target-org <alias>\. It uses/);
       }
     });
   });

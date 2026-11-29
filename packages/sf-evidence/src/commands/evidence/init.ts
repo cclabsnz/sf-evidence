@@ -96,6 +96,7 @@ With --no-prompt, or without a terminal, init verifies the existing setup and cr
       },
       openUrl: openInBrowser,
       log: (line) => this.log(line),
+      warn: (line) => this.warn(line),
       cloudflare: (token) => createCloudflareClient(token),
       credentialStore: await this.loadCredentialStore(),
       storeFor: (bucket, ep, creds) => createS3ObjectStore(bucket, ep, { credentials: creds }),

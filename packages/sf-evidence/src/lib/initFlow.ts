@@ -25,6 +25,8 @@ export interface InitDeps {
   prompts: InitPrompts;
   openUrl(url: string): Promise<void>;
   log(line: string): void;
+  /** A warning. The command sends it to stderr, and to the JSON envelope's warnings under --json. Defaults to `log`. */
+  warn?(line: string): void;
   cloudflare(token: string): CloudflareClient;
   credentialStore: CredentialStore | undefined;
   storeFor(bucket: string, ep: S3Endpoint, creds: R2Credentials): Promise<ObjectStore>;
@@ -83,17 +85,19 @@ const stamp = (d: Date): string => `${d.toISOString().slice(0, 16)}Z`;
  * At run time, AWS env credentials beat the keychain, and an endpoint env var beats the config's
  * endpoint. Names the variables that are set, never their values.
  */
-function warnEnvOverride(deps: InitDeps): void {
+function warnEnvOverride(deps: InitDeps): boolean {
   const env = deps.env ?? process.env;
   const vars: string[] = [];
   if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) vars.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY');
   for (const v of ['AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL']) if (env[v]) vars.push(v);
-  if (vars.length === 0) return;
-  deps.log(
-    `Warning: this environment sets ${vars.join(', ')}. At run time these override this setup: ` +
-      'collect uses AWS credentials from the environment before the key in your OS keychain, and an endpoint variable before the endpoint in the config. ' +
-      'Unset them before running collect to use this setup.',
-  );
+  if (vars.length === 0) return false;
+  const line =
+    `This environment sets ${vars.join(', ')}. At run time these override this setup: ` +
+    'collect uses AWS credentials from the environment before the key in your OS keychain, and an endpoint variable before the endpoint in the config. ' +
+    'Unset them before running collect to use this setup.';
+  if (deps.warn) deps.warn(line);
+  else deps.log(`Warning: ${line}`);
+  return true;
 }
 
 const tokenHelp = (): string =>
@@ -228,8 +232,11 @@ export async function runInitS3(deps: InitDeps): Promise<InitOutcome> {
   } else {
     deps.log(`The bootstrap token is still active. Delete it at ${TOKEN_PAGE} when you no longer need it.`);
   }
-  warnEnvOverride(deps);
-  deps.log(`Next: run sf evidence collect --target-org <alias>. It uses the config at ${outcome.configPath} and the key in your OS keychain.`);
+  const overridden = warnEnvOverride(deps);
+  deps.log(
+    `Next: run sf evidence collect --target-org <alias>. ${overridden ? 'Once those variables are unset, it uses' : 'It uses'} ` +
+      `the config at ${outcome.configPath} and the key in your OS keychain.`,
+  );
   deps.log('If that config is not your user config file, add --config with its path.');
   deps.log('sf evidence doctor shows which config and credential source it used.');
   return outcome;

@@ -682,10 +682,12 @@ describe('sf evidence commands', () => {
       });
     });
 
-    it('--sink beats the config, which is not inherited for the archive either', async () => {
+    it('--sink local does not inherit an s3 config archive: the default local archive is used', async () => {
       const file = await configAt('sink: s3\narchive: s3://b/p\n');
-      const cmd = capture(new EvidenceVerify(['--config', file, '--sink', 'local', '--archive', root, '--explain-algorithm'], config));
-      await expect(cmd.run()).resolves.toMatchObject({ mode: 'explain-algorithm' });
+      // Inheriting s3://b/p would make resolveSink('local', …) throw "needs --sink s3".
+      await capture(new EvidenceExplain(['--config', file, '--sink', 'local'], config)).run();
+      expect(out()).toContain('sf-evidence-archive');
+      expect(out()).not.toContain('s3://b/p');
     });
   });
 });

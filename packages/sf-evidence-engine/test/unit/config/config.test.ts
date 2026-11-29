@@ -142,6 +142,13 @@ describe('resolveArchiveSettings (flag > env > config > default)', () => {
     expect(r).toMatchObject({ sink: 'local', archive: './x', sinkFlagGiven: true });
   });
 
+  it('does not inherit the config archive when --sink names a different sink', () => {
+    expect(resolveArchiveSettings({ flags: { sink: 'local' }, loaded })).toMatchObject({
+      sink: 'local',
+      archive: './sf-evidence-archive',
+    });
+  });
+
   it('falls back to the defaults with no config', () => {
     expect(resolveArchiveSettings({ flags: {}, loaded: null })).toMatchObject({ sink: 'local', archive: './sf-evidence-archive' });
   });

@@ -357,6 +357,12 @@ describe('s3 sink explanation', () => {
     expect(a!.mechanism).toMatch(/yes or no|asks/i);
   });
 
+  it('lists the optional read-only auditor key among what init can create', () => {
+    const a = e.assertions.find((x) => x.claim.startsWith('No infrastructure is created'));
+    expect(a!.mechanism).toContain('optional read-only auditor key');
+    expect(e.initOnlyDestinations[0]!.purpose).toContain('optional read-only auditor key');
+  });
+
   it('falls back to the location when the endpoint is not a URL', () => {
     const odd = new S3Sink(
       { bucket: 'b', prefix: 'p' },
@@ -378,6 +384,7 @@ describe('s3 sink explanation', () => {
       expect(d[0]!.credentialSource).toMatch(/bootstrap token/i);
       expect(d[0]!.credentialSource).toMatch(/memory/i);
       expect(d[0]!.credentialSource).toMatch(/never written/i);
+      expect(d[0]!.credentialSource).toMatch(/error text/i);
     });
 
     it('never lists api.cloudflare.com among the destinations of any sink configuration', () => {

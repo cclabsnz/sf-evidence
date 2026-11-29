@@ -147,16 +147,29 @@ describe('s3 sink credential resolution', () => {
     expect(sink.describe().credentialSource).toBe('AWS SDK default chain');
   });
 
-  it('env credentials keep the existing wording and never appear in describe()', async () => {
+  it('env credentials, session token included, pass no explicit credentials, so the SDK chain reads them', async () => {
+    const seen: unknown[] = [];
     const sink = resolveSink('s3', 's3://b/p', {}, {
-      env: { ...env, AWS_ACCESS_KEY_ID: 'AKIAENV', AWS_SECRET_ACCESS_KEY: 'env-secret' },
+      env: { ...env, AWS_ACCESS_KEY_ID: 'AKIAENV', AWS_SECRET_ACCESS_KEY: 'env-secret', AWS_SESSION_TOKEN: 'env-session' },
       config,
       credentialStore,
+      createStore: async (_b, _e, opts) => (seen.push(opts), new MemoryObjectStore()),
+    });
+    await sink.init();
+    expect(seen).toEqual([{}]);
+    const d = sink.describe();
+    expect(d.credentialSource).toBe('AWS SDK default chain (AWS_ACCESS_KEY_ID is set in the environment)');
+    expect(JSON.stringify(d)).not.toMatch(/AKIAENV|env-secret|env-session/);
+  });
+
+  it('env credentials with AWS_PROFILE also set say the SDK uses the profile', async () => {
+    const sink = resolveSink('s3', 's3://b/p', {}, {
+      env: { ...env, AWS_ACCESS_KEY_ID: 'AKIAENV', AWS_SECRET_ACCESS_KEY: 'env-secret', AWS_PROFILE: 'made-up' },
       createStore: async () => new MemoryObjectStore(),
     });
     await sink.init();
-    expect(sink.describe().credentialSource).toBe('AWS SDK default chain');
-    expect(JSON.stringify(sink.describe())).not.toContain('env-secret');
+    expect(sink.describe().credentialSource).toMatch(/AWS_PROFILE is also set/);
+    expect(sink.describe().credentialSource).not.toContain('made-up');
   });
 
   it('config endpoint and region apply only when the env vars are unset', () => {

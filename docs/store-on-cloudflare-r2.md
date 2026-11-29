@@ -124,11 +124,20 @@ environment, then the keychain entry the config names, then the AWS SDK's defaul
 keychain entry that exists but can't be read is an error, not a fall-through to another
 identity.
 
+So AWS variables exported in your shell take over from the keychain key: with
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` set, `collect` uses them, and
+`AWS_ENDPOINT_URL_S3` or `AWS_ENDPOINT_URL` replaces the endpoint in the config. `init` names
+any of these it finds when it finishes. Unset them before running `collect` if you want the
+keychain key.
+
 ### Re-running, and the non-interactive check
 
 Run `init` again at any time. It finds the bucket and the keychain entry, keeps the existing
 key unless you ask for a new one, and asks before changing anything. A replaced key's old
-token still exists in Cloudflare; `init` tells you to delete it.
+token still exists in Cloudflare; `init` prints its token id and tells you to delete it.
+Each token `init` creates is named with the bucket and the UTC time it was made, such as
+`sf-evidence <bucket> 2026-11-29T14:05Z`, so the dashboard can tell an old key from the
+current one.
 
 `sf evidence init --sink s3 --no-prompt` is a check for scripts: it reads the config and the
 keychain entry, lists the bucket once with the stored key, and creates nothing. It also runs

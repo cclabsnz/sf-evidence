@@ -91,7 +91,7 @@ export function resolveSink(
         source = resolved.source;
         return make(location.bucket, endpoint, resolved.credentials ? { credentials: resolved.credentials } : {});
       };
-      return new S3Sink(location, endpoint, deps.store ?? factory, () => credentialSourceLabel(source));
+      return new S3Sink(location, endpoint, deps.store ?? factory, () => credentialSourceLabel(source, env));
     }
     default:
       throw new Error(

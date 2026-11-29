@@ -178,12 +178,12 @@ function describeInitOnlyDestinations(): Destination[] {
       host: 'api.cloudflare.com',
       protocol: 'https',
       purpose:
-        'Cloudflare API, used by `sf evidence init --sink s3` to create the R2 bucket, optional lock rules ' +
-        'and a bucket-scoped collection key, and to offer to delete the bootstrap token. Each item is created ' +
+        'Cloudflare API, used by `sf evidence init --sink s3` to create the R2 bucket, optional lock rules, ' +
+        'a bucket-scoped collection key and an optional read-only auditor key, and to offer to delete the bootstrap token. Each item is created ' +
         'only after you answer yes. No other command contacts this host.',
       credentialSource:
         'bootstrap token you paste at the prompt: held in memory only, never written to disk, the config, ' +
-        'the keychain, logs or --json output',
+        'the keychain, logs, --json output or error text',
     },
   ];
 }
@@ -317,7 +317,7 @@ function describeAssertions(sinks: Sink[]): Assertion[] {
         'S3Sink.init, which lists the bucket and never creates it), ' +
         'printing the command for you to run yourself instead. The one exception is `sf evidence init --sink s3` ' +
         'in a terminal: it asks yes or no before it creates each item (bucket, lock rules, collection key, ' +
-        'config), and with --no-prompt or without a terminal it only verifies. Provisioning code is reached ' +
+        'optional read-only auditor key, config), and with --no-prompt or without a terminal it only verifies. Provisioning code is reached ' +
         'from no other command.',
     },
     {

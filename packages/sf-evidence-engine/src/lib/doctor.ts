@@ -121,11 +121,12 @@ function configFileCheck(found: DoctorEnv['configFile']): Check {
 /**
  * The s3 sink does use cloud credentials, so "not applicable" would be false for it. They are
  * not checked on their own: the archive row's list call is the only use, and it reports failures.
+ * The source is the sink's own, read after that call has resolved it (env, keychain or chain).
  */
 function cloudCredentialsDetail(sink: Sink | undefined): string {
   if (sink === undefined) return 'not checked: the sink could not be set up';
   if (sink.id === 's3') {
-    return "not checked separately; the archive row's list call uses the AWS SDK default chain";
+    return `not checked separately; the archive row's list call uses ${sink.describe().credentialSource}`;
   }
   return NOT_APPLICABLE;
 }

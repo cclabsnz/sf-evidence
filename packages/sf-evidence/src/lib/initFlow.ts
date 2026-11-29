@@ -38,6 +38,10 @@ export interface InitDeps {
   sleep(ms: number): Promise<void>;
   /** False: verify the existing setup only. No prompt, no Cloudflare call, nothing created. */
   interactive: boolean;
+  /** The environment collect will run in, checked for AWS variables that override this setup. Defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
+  /** The clock behind token names and the probe key. Defaults to the system clock. */
+  now?(): Date;
 }
 
 export interface InitOutcome {
@@ -69,6 +73,29 @@ export const keychainAccount = (accountId: string, bucket: string): string => `r
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Cloudflare refused the token itself, so the "still active" note would not be true. */
+class TokenRejectedError extends Error {}
+
+/** UTC to the minute, e.g. `2026-11-29T14:05Z`, so two keys for one bucket have different names. */
+const stamp = (d: Date): string => `${d.toISOString().slice(0, 16)}Z`;
+
+/**
+ * At run time, AWS env credentials beat the keychain, and an endpoint env var beats the config's
+ * endpoint. Names the variables that are set, never their values.
+ */
+function warnEnvOverride(deps: InitDeps): void {
+  const env = deps.env ?? process.env;
+  const vars: string[] = [];
+  if (env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY) vars.push('AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY');
+  for (const v of ['AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL']) if (env[v]) vars.push(v);
+  if (vars.length === 0) return;
+  deps.log(
+    `Warning: this environment sets ${vars.join(', ')}. At run time these override this setup: ` +
+      'collect uses AWS credentials from the environment before the key in your OS keychain, and an endpoint variable before the endpoint in the config. ' +
+      'Unset them before running collect to use this setup.',
+  );
+}
+
 const tokenHelp = (): string =>
   `Create an account API token at ${TOKEN_PAGE} (Create Token, then Create Custom Token) with two permissions: ` +
   `${PERMISSIONS.join(', and ')}. Then re-run ${RERUN}.`;
@@ -80,10 +107,16 @@ const envRoute = (why: string): Error =>
       `as described in ${ENV_ROUTE_DOC}.`,
   );
 
+const now = (deps: InitDeps): Date => deps.now?.() ?? new Date();
+
 const jurisdictionLabel = (j: R2Jurisdiction): string =>
   j === 'default' ? 'default jurisdiction' : `${j === 'eu' ? 'EU' : j === 'fedramp' ? 'FedRAMP' : j.toUpperCase()} jurisdiction`;
 
-/** Two rules per org: the record files and the first chain entry. Never head.json or _state/. Stable ids, so a re-run replaces them. */
+/**
+ * Two rules per org: the record files, and the manifests. Manifest names are 8-digit and
+ * zero-padded, so `_chain/0` matches every manifest up to sequence 9,999,999, and never head.json
+ * or _state/. Stable ids, so a re-run replaces them.
+ */
 export function lockRulesFor(prefix: string, orgId: string, days: number): LockRule[] {
   const id = `${prefix.replace(/[^A-Za-z0-9-]/g, '-')}-${orgId}`;
   return [
@@ -167,12 +200,14 @@ export async function runInitS3(deps: InitDeps): Promise<InitOutcome> {
       },
     },
   };
-  const { account, tokenId } = await connect(guarded, cf);
-
+  let account: CloudflareAccount;
+  let tokenId: string;
   let complete: boolean;
   try {
+    ({ account, tokenId } = await connect(guarded, cf));
     complete = await provision(guarded, deps.credentialStore, cf, account, outcome);
   } catch (err) {
+    if (err instanceof TokenRejectedError) throw new Error(err.message);
     const e = explain(err);
     throw new Error(`${e.message} The bootstrap token is still active; delete it at ${TOKEN_PAGE} if you will not re-run init with it.`);
   }
@@ -193,6 +228,7 @@ export async function runInitS3(deps: InitDeps): Promise<InitOutcome> {
   } else {
     deps.log(`The bootstrap token is still active. Delete it at ${TOKEN_PAGE} when you no longer need it.`);
   }
+  warnEnvOverride(deps);
   deps.log(`Next: run sf evidence collect --target-org <alias>. It uses the config at ${outcome.configPath} and the key in your OS keychain.`);
   deps.log('If that config is not your user config file, add --config with its path.');
   deps.log('sf evidence doctor shows which config and credential source it used.');
@@ -218,7 +254,7 @@ function introduce(deps: InitDeps): void {
 async function connect(deps: InitDeps, cf: CloudflareClient): Promise<{ account: CloudflareAccount; tokenId: string }> {
   const rejected = (err: unknown): Error =>
     err instanceof CloudflareApiError && (err.status === 401 || err.status === 403 || err.code === 1000)
-      ? new Error(`Cloudflare did not accept this token (${err.message}). ${tokenHelp()}`)
+      ? new TokenRejectedError(`Cloudflare did not accept this token (${err.message}). ${tokenHelp()}`)
       : explain(err);
   let accounts: CloudflareAccount[];
   try {
@@ -242,7 +278,7 @@ async function connect(deps: InitDeps, cf: CloudflareClient): Promise<{ account:
   } catch (err) {
     throw rejected(err);
   }
-  if (verified.status !== 'active') throw new Error(`Cloudflare says this token is ${verified.status}, not active. ${tokenHelp()}`);
+  if (verified.status !== 'active') throw new TokenRejectedError(`Cloudflare says this token is ${verified.status}, not active. ${tokenHelp()}`);
   deps.log(`Cloudflare account: ${account.name} (${account.id})`);
   return { account, tokenId: verified.tokenId };
 }
@@ -293,20 +329,27 @@ async function provision(
         `Create a collection key (an R2 token that can read and write objects in bucket ${bucket} only) and store it in your OS keychain?`,
         false,
       );
+  const at = stamp(now(deps));
   if (create) {
-    const t = await cf.createBucketToken(account.id, { name: `sf-evidence ${bucket}`, bucket, jurisdiction: j, access: 'read-write' });
+    const name = `sf-evidence ${bucket} ${at}`;
+    const t = await cf.createBucketToken(account.id, { name, bucket, jurisdiction: j, access: 'read-write' });
     try {
       await keychain.set(KEYCHAIN_SERVICE, kcAccount, JSON.stringify({ accessKeyId: t.r2.accessKeyId, secretAccessKey: t.r2.secretAccessKey }));
     } catch (err) {
       throw new Error(
         `The collection key was created in Cloudflare but could not be stored in the OS keychain (${message(err)}). ` +
-          `Delete the token "sf-evidence ${bucket}" at ${TOKEN_PAGE}, then re-run ${RERUN}.`,
+          `Delete the token "${name}" (token id ${t.id}) at ${TOKEN_PAGE}, then re-run ${RERUN}.`,
       );
     }
     creds = t.r2;
     outcome.created.push('collection key');
-    log(`Created the collection key and stored it in your OS keychain (service ${KEYCHAIN_SERVICE}, account ${kcAccount}).`);
-    if (kept) log(`The key it replaced still exists in Cloudflare. Delete the older "sf-evidence ${bucket}" token at ${TOKEN_PAGE}.`);
+    log(`Created the collection key "${name}" (token id ${t.id}) and stored it in your OS keychain (service ${KEYCHAIN_SERVICE}, account ${kcAccount}).`);
+    if (kept) {
+      log(
+        `The key it replaced still exists in Cloudflare. At ${TOKEN_PAGE}, delete the token with id ${kept.accessKeyId}, ` +
+          `and keep ${t.id}, the new one.`,
+      );
+    }
   } else if (kept) {
     creds = kept;
     outcome.reused.push('collection key');
@@ -319,7 +362,7 @@ async function provision(
 
   const endpoint = r2Endpoint(account.id, j);
   if (await prompts.confirm(`Create an auditor key (read-only access to bucket ${bucket}, shown once here and not stored)?`, false)) {
-    const a = await cf.createBucketToken(account.id, { name: `sf-evidence ${bucket} auditor`, bucket, jurisdiction: j, access: 'read' });
+    const a = await cf.createBucketToken(account.id, { name: `sf-evidence ${bucket} auditor ${at}`, bucket, jurisdiction: j, access: 'read' });
     log('Auditor key, read-only. Give these to your auditor. They are shown once and not stored anywhere:');
     log(`  Access Key ID:     ${a.r2.accessKeyId}`);
     log(`  Secret Access Key: ${a.r2.secretAccessKey}`);
@@ -433,7 +476,7 @@ async function saveConfig(deps: InitDeps, outcome: InitOutcome, config: Evidence
 /** Write a new object under _state/ and read it back, retrying while a new key starts working. Leaves the object. */
 async function probe(deps: InitDeps, bucket: string, prefix: string, ep: S3Endpoint, creds: R2Credentials, kcAccount: string): Promise<void> {
   const store = await deps.storeFor(bucket, ep, creds);
-  const at = new Date().toISOString();
+  const at = now(deps).toISOString();
   // Unique per run: a fixed key would already exist on a re-run, and putIfAbsent would prove nothing.
   const key = `${prefix}/_state/init-probe-${at.replace(/[:.]/g, '-')}-${randomBytes(4).toString('hex')}.json`;
   const body = Buffer.from(JSON.stringify({ writtenBy: 'sf evidence init', at }));
@@ -447,7 +490,7 @@ async function probe(deps: InitDeps, bucket: string, prefix: string, ep: S3Endpo
       const wait = PROBE_BACKOFF_MS[attempt];
       if (wait === undefined) {
         throw new Error(
-          `The collection key is in your OS keychain (service ${KEYCHAIN_SERVICE}, account ${kcAccount}), but bucket ${bucket} ` +
+          `The collection key (token id ${creds.accessKeyId}) is in your OS keychain (service ${KEYCHAIN_SERVICE}, account ${kcAccount}), but bucket ${bucket} ` +
             `did not accept it after 30 seconds (${message(err)}). Check the bucket and the token in the Cloudflare dashboard, then re-run ${RERUN}; it keeps the existing key unless you ask for a new one.`,
         );
       }
@@ -475,5 +518,6 @@ async function verifyExisting(deps: InitDeps, keychain: CredentialStore, outcome
   const store = await deps.storeFor(bucket, { endpoint: config.endpoint, region: config.region ?? 'auto', custom: true }, creds);
   await store.list({ prefix: prefix ? `${prefix}/` : '', maxKeys: 1 });
   deps.log(`Verified: bucket ${bucket} answers with the collection key from your OS keychain. Nothing was created.`);
+  warnEnvOverride(deps);
   return { ...outcome, bucket, prefix, reused: ['bucket', 'collection key', 'config'] };
 }

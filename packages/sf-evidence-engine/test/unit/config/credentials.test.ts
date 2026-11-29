@@ -28,14 +28,15 @@ async function rejection(p: Promise<unknown>): Promise<Error> {
 }
 
 describe('resolveS3Credentials', () => {
-  it('env wins over keychain', async () => {
+  it('env wins over keychain, and is left to the SDK chain so a session token is kept', async () => {
     const store = fakeStore(JSON.stringify(KEYCHAIN));
     const r = await resolveS3Credentials({
-      env: { AWS_ACCESS_KEY_ID: 'AKIAENV', AWS_SECRET_ACCESS_KEY: 'env-secret' },
+      env: { AWS_ACCESS_KEY_ID: 'AKIAENV', AWS_SECRET_ACCESS_KEY: 'env-secret', AWS_SESSION_TOKEN: 'env-session' },
       config: CONFIG,
       store,
     });
-    expect(r).toEqual({ credentials: { accessKeyId: 'AKIAENV', secretAccessKey: 'env-secret' }, source: 'env' });
+    // No explicit credentials: static ones would replace the chain and drop AWS_SESSION_TOKEN.
+    expect(r).toEqual({ source: 'env' });
     expect(store.gets).toEqual([]);
   });
 
@@ -58,6 +59,20 @@ describe('resolveS3Credentials', () => {
   it('an access key id with no secret in env is not env credentials', async () => {
     const r = await resolveS3Credentials({ env: { AWS_ACCESS_KEY_ID: 'AKIAENV' }, config: CONFIG, store: fakeStore(null) });
     expect(r.source).toBe('default-chain');
+  });
+
+  it('a keychain that loads but fails on get names the entry and the env-var route, never a value', async () => {
+    const store: CredentialStore = {
+      get: async () => {
+        throw new Error('Platform secure storage failure: no Secret Service');
+      },
+      set: async () => undefined,
+      delete: async () => undefined,
+    };
+    const err = await rejection(resolveS3Credentials({ env: {}, config: CONFIG, store }));
+    expect(err.message).toContain('sf-evidence / r2:acct:b');
+    expect(err.message).toContain('no Secret Service');
+    expect(err.message).toMatch(/AWS_ACCESS_KEY_ID.*AWS_SECRET_ACCESS_KEY.*AWS_ENDPOINT_URL_S3/);
   });
 
   it('malformed keychain JSON throws naming the entry, never its value', async () => {

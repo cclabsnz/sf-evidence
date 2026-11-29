@@ -25,7 +25,10 @@
   jurisdiction is tested; `eu` and `fedramp` are not.
 - The collection key lives in your OS keychain (service `sf-evidence`, account
   `r2:<account-id>:<bucket>`). Credentials resolve in this order: the AWS environment
-  variables, the keychain entry the config names, the AWS SDK default chain.
+  variables, the keychain entry the config names, the AWS SDK default chain. Environment
+  credentials are left to the SDK chain, so `AWS_SESSION_TOKEN` still works for temporary
+  credentials. Exported AWS variables override the keychain key and the config endpoint;
+  `init` names any it finds.
   `@napi-rs/keyring` is an optional dependency; without it, `init` creates nothing and points
   you at the environment-variable route.
 - `explain` lists `api.cloudflare.com` under "network destinations, during init only". It is
@@ -59,8 +62,8 @@
 - R2 bucket locks are not an `object-lock` anchor, because anyone with R2 Storage Write
   permission can clear a lock rule and delete objects at once. Lock rules protect against the
   collection key and accidents. `--anchor object-lock` is still not available.
-- Upgrade note: the engine now needs `@cclabsnz/sf-core` ^0.13.0 and depends on
-  `@aws-sdk/client-s3` pinned to 3.1168.0. The plugins depend on the engine at `^0.4.0`.
+- Upgrade note: the engine now needs `@cclabsnz/sf-core` ^0.14.0 and depends on
+  `@aws-sdk/client-s3` pinned to 3.1168.0 and `yaml` pinned to 2.9.1. The plugins depend on the engine at `^0.4.0`.
 
 ## 0.3.0 (2026-11-24)
 

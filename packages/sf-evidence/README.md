@@ -86,7 +86,7 @@ permissions (Account · Account API Tokens · Edit, and Account · Workers R2 St
 `init` then asks yes or no before it creates the bucket, optional lock rules, a collection
 key limited to that bucket, an optional read-only auditor key and the config. At the end it
 offers to delete the bootstrap token, and the default is yes. The token is held in memory
-only: never written to disk, the config, the keychain, logs or `--json` output.
+only: never written to disk, the config, the keychain, logs, `--json` output or error text.
 [Store the archive on Cloudflare R2](https://github.com/cclabsnz/sf-evidence/blob/main/docs/store-on-cloudflare-r2.md)
 has the dashboard steps.
 

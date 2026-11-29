@@ -5,7 +5,7 @@ import { AuthInfo, ConfigAggregator, OrgConfigProperties, StateAggregator } from
 import input from '@inquirer/input';
 import { createCloudflareClient, type R2Jurisdiction } from '@cclabsnz/sf-core/cloudflare';
 import { createS3ObjectStore } from '@cclabsnz/sf-core/storage';
-import { EXIT, userConfigPath } from '@cclabsnz/sf-evidence-engine';
+import { EXIT, userConfigPath, type CredentialStore } from '@cclabsnz/sf-evidence-engine';
 import { runInitS3, type InitOutcome } from '../../lib/initFlow.js';
 import { loadKeychainStore } from '../../lib/keychain.js';
 
@@ -32,7 +32,7 @@ keychain, writes a config file with no secrets in it, checks the bucket, and off
 the bootstrap token. After that, sf evidence collect needs no flags or environment variables.
 
 The bootstrap token is held in memory only: it is never written to disk, the config, the
-keychain, logs or --json output. init is the only command that contacts api.cloudflare.com.
+keychain, logs, --json output or error text. init is the only command that contacts api.cloudflare.com.
 It reads --target-org (or the sf default org) from local sf auth only and does not contact
 the org.
 
@@ -97,7 +97,7 @@ With --no-prompt, or without a terminal, init verifies the existing setup and cr
       openUrl: openInBrowser,
       log: (line) => this.log(line),
       cloudflare: (token) => createCloudflareClient(token),
-      credentialStore: await loadKeychainStore(),
+      credentialStore: await this.loadCredentialStore(),
       storeFor: (bucket, ep, creds) => createS3ObjectStore(bucket, ep, { credentials: creds }),
       orgId: interactive ? await this.orgId(flags['target-org']) : undefined,
       jurisdiction: flags.jurisdiction as R2Jurisdiction,
@@ -106,7 +106,13 @@ With --no-prompt, or without a terminal, init verifies the existing setup and cr
       configPath: flags.config ?? userConfigPath(process.env, process.platform),
       sleep: (ms) => sleep(ms),
       interactive,
+      env: process.env,
     });
+  }
+
+  /** The OS keychain, or undefined when it cannot be loaded. A seam, so tests never depend on the native keyring. */
+  protected loadCredentialStore(): Promise<CredentialStore | undefined> {
+    return loadKeychainStore();
   }
 
   /** The org id from local sf auth: `--target-org`, else the sf default org. No network. */

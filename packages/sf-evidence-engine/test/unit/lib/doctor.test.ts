@@ -314,6 +314,20 @@ describe('doctor', () => {
       expect(row?.detail).not.toMatch(/not applicable/);
     });
 
+    it('names the credential source the archive row used: the keychain entry init wrote', async () => {
+      const keychain = { accessKeyId: 'AKIAMADEUP', secretAccessKey: 'made-up-secret' };
+      const sink = () =>
+        resolveSink('s3', 's3://b/p', {}, {
+          env: { AWS_REGION: 'auto', AWS_ENDPOINT_URL_S3: 'https://acct.r2.cloudflarestorage.com' },
+          config: { sink: 's3', archive: 's3://b/p', credentials: { store: 'keychain', service: 'sf-evidence', account: 'r2:acct:b' } },
+          credentialStore: { get: async () => JSON.stringify(keychain), set: async () => undefined, delete: async () => undefined },
+          createStore: async () => new MemoryObjectStore(),
+        });
+      const row = (await runChecks(env({ sink }))).find((c) => c.name === 'Cloud credentials');
+      expect(row?.detail).toContain('OS keychain (written by sf evidence init)');
+      expect(row?.detail).not.toMatch(/AKIAMADEUP|made-up-secret/);
+    });
+
     it('a sink that cannot be resolved (no AWS env) is a failed row, not a throw', async () => {
       const sink = () => resolveSink('s3', 's3://b/p', {}, { env: {}, store: new MemoryObjectStore() });
       const checks = await runChecks(env({ sink }));

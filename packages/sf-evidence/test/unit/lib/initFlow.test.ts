@@ -19,6 +19,8 @@ const ORG = '00D000000000TEST01';
 const TOKEN_PAGE = 'https://dash.cloudflare.com/?to=/:account/api-tokens';
 const R2_PAGE = 'https://dash.cloudflare.com/?to=/:account/r2/overview';
 const KEY_ACCOUNT = `r2:${ACCT}:sf-evidence`;
+const NOW = new Date('2026-11-29T14:05:31.123Z');
+const STAMP = '2026-11-29T14:05Z';
 
 type Answer = boolean | string;
 interface PromptCall {
@@ -156,6 +158,9 @@ function harness(
       h.sleeps.push(ms);
     },
     interactive: true,
+    // Never the shell's environment: an exported AWS variable would change what init prints.
+    env: {},
+    now: () => NOW,
     ...opts.deps,
   };
   return { ...h, deps };
@@ -539,6 +544,117 @@ describe('runInitS3', () => {
     });
   });
 
+  describe('token names and ids', () => {
+    /** Records the name of every token created, since the memory client keeps only the id. */
+    function naming(cf: MemoryCloudflareClient): string[] {
+      const names: string[] = [];
+      const create = cf.createBucketToken.bind(cf);
+      cf.createBucketToken = async (accountId, args) => (names.push(args.name), create(accountId, args));
+      return names;
+    }
+
+    it('names each token with the bucket and a UTC minute stamp, the auditor key marked as such', async () => {
+      const cf = new MemoryCloudflareClient();
+      const names = naming(cf);
+      await runInitS3(harness({ answers: [...YES_ALL, [/auditor/i, true]], cf }).deps);
+      expect(names).toEqual([`sf-evidence sf-evidence ${STAMP}`, `sf-evidence sf-evidence auditor ${STAMP}`]);
+    });
+
+    it('a replaced key names the old token id to delete and the new one to keep', async () => {
+      const keychain = new MemoryCredentialStore();
+      await keychain.set('sf-evidence', KEY_ACCOUNT, JSON.stringify({ accessKeyId: 'old-made-up-token-id', secretAccessKey: 'old-made-up-secret' }));
+      const h = harness({ answers: [...YES_ALL, [/Create a new one and replace it/, true]], keychain });
+      await runInitS3(h.deps);
+      const notice = h.logs.find((l) => l.includes('still exists in Cloudflare'))!;
+      expect(notice).toContain('old-made-up-token-id');
+      expect(notice).toContain('memory-token-id-1');
+      expect(h.logs.join('\n')).not.toContain('old-made-up-secret');
+    });
+
+    it('a key that cannot be stored names the token to delete by name and id', async () => {
+      const keychain = new MemoryCredentialStore();
+      keychain.set = async () => {
+        throw new Error('keychain write refused');
+      };
+      const err = await failure(runInitS3(harness({ answers: YES_ALL, keychain }).deps));
+      expect(err.message).toContain(`"sf-evidence sf-evidence ${STAMP}"`);
+      expect(err.message).toContain('memory-token-id-1');
+    });
+
+    it('a probe that never succeeds names the token id of the key it tried', async () => {
+      const store = new MemoryObjectStore();
+      const err = await failure(runInitS3(harness({ answers: YES_ALL, store, objectStore: flaky(store, Infinity) }).deps));
+      expect(err.message).toContain('memory-token-id-1');
+    });
+  });
+
+  describe('AWS variables that override this setup at run time', () => {
+    const ENV = {
+      AWS_ACCESS_KEY_ID: 'AKIAMADEUPENV',
+      AWS_SECRET_ACCESS_KEY: 'made-up-env-secret',
+      AWS_ENDPOINT_URL_S3: 'https://made-up-endpoint.example.com',
+    };
+
+    it('names them after setup, says they override it for collect, and prints no value', async () => {
+      const h = harness({ answers: YES_ALL, deps: { env: ENV } });
+      await runInitS3(h.deps);
+      const out = h.logs.join('\n');
+      expect(out).toMatch(/AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);
+      expect(out).toContain('AWS_ENDPOINT_URL_S3');
+      expect(out).toMatch(/override/i);
+      expect(out).not.toMatch(/AKIAMADEUPENV|made-up-env-secret|made-up-endpoint/);
+    });
+
+    it('warns in the non-interactive check too, for AWS_ENDPOINT_URL alone', async () => {
+      const cf = new MemoryCloudflareClient();
+      const keychain = new MemoryCredentialStore();
+      const store = new MemoryObjectStore();
+      await runInitS3(harness({ answers: YES_ALL, cf, keychain, store }).deps);
+      const h = harness({ cf, keychain, store, deps: { interactive: false, env: { AWS_ENDPOINT_URL: 'https://made-up.example.com' } } });
+      await runInitS3(h.deps);
+      const out = h.logs.join('\n');
+      expect(out).toContain('AWS_ENDPOINT_URL');
+      expect(out).not.toContain('AWS_ACCESS_KEY_ID');
+      expect(out).not.toContain('made-up.example.com');
+    });
+
+    it('says nothing when none is set, or when only half a key pair is', async () => {
+      for (const env of [{}, { AWS_ACCESS_KEY_ID: 'AKIAMADEUPENV' }]) {
+        const h = harness({ answers: YES_ALL, deps: { env } });
+        await runInitS3(h.deps);
+        expect(h.logs.join('\n')).not.toMatch(/override/i);
+      }
+    });
+  });
+
+  describe('the still-active note covers connect failures', () => {
+    const accounts = [
+      { id: 'a'.repeat(32), name: 'First account' },
+      { id: 'b'.repeat(32), name: 'Second account' },
+    ];
+
+    it('a bad account pick says the bootstrap token is still active', async () => {
+      const h = harness({ answers: [[/account/i, '9']], cf: new MemoryCloudflareClient({ accounts }) });
+      const err = await failure(runInitS3(h.deps));
+      expect(err.message).toContain('No account in the list matches');
+      expect(err.message).toContain('The bootstrap token is still active');
+    });
+
+    it('a token that sees no account says the bootstrap token is still active', async () => {
+      const err = await failure(runInitS3(harness({ cf: new MemoryCloudflareClient({ accounts: [] }) }).deps));
+      expect(err.message).toContain('The bootstrap token is still active');
+    });
+
+    it('a token Cloudflare rejected is not called active', async () => {
+      const cf = new MemoryCloudflareClient();
+      cf.listAccounts = async () => {
+        throw new CloudflareApiError('Cloudflare API GET /accounts failed (HTTP 401, code 1000): Invalid API Token', 401, 1000);
+      };
+      const err = await failure(runInitS3(harness({ cf }).deps));
+      expect(err.message).not.toContain('still active');
+    });
+  });
+
   it('the bootstrap token appears in no log line, error, file, keychain entry or outcome', async () => {
     const seen: string[] = [];
     const outcomes: InitOutcome[] = [];
@@ -564,6 +680,21 @@ describe('runInitS3', () => {
     const probe = harness({ answers, store, objectStore: flaky(store, Infinity) });
     const err = await failure(runInitS3(probe.deps));
     seen.push(err.message, String(err.stack), ...probe.logs);
+
+    // A bad account pick, and a pick that is the token itself.
+    const accounts = [
+      { id: 'a'.repeat(32), name: 'First account' },
+      { id: 'b'.repeat(32), name: 'Second account' },
+    ];
+    for (const pick of ['9', `x${TOKEN}`]) {
+      const picked = harness({ answers: [[/account/i, pick]], cf: new MemoryCloudflareClient({ accounts }) });
+      seen.push((await failure(runInitS3(picked.deps))).message, ...picked.logs);
+    }
+
+    // AWS variables in the environment: the warning names them, never the token.
+    const warned = harness({ answers, deps: { env: { AWS_ACCESS_KEY_ID: 'AKIAMADEUPENV', AWS_SECRET_ACCESS_KEY: 'made-up', AWS_ENDPOINT_URL_S3: 'https://x.example.com' } } });
+    outcomes.push(await runInitS3(warned.deps));
+    seen.push(...warned.logs);
 
     // The token pasted again at a text prompt is refused without being echoed anywhere.
     for (const at of [/^Bucket name/, /prefix/i]) {

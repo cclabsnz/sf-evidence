@@ -7,7 +7,28 @@
   and `explain`. The objects under the prefix have the same layout as a local archive, so
   `aws s3 sync` gives you a folder that `verify --sink local` accepts. See
   `docs/store-on-cloudflare-r2.md`.
-- Configuration is the AWS SDK's own. Point it at the service with `AWS_ENDPOINT_URL_S3`
+- New command, `sf evidence init --sink s3`: sets up Cloudflare R2 for you. You create one
+  temporary bootstrap token in the Cloudflare dashboard (Account · Account API Tokens · Edit,
+  and Account · Workers R2 Storage · Edit) and paste it. `init` then asks yes or no before it
+  creates the bucket, optional lock rules, a collection key that can only read and write that
+  bucket, an optional read-only auditor key and the config, checks the bucket, and offers to
+  delete the bootstrap token (default yes). R2 has to be switched on in the dashboard first;
+  `init` opens the page if it isn't. The token is held in memory only. With `--no-prompt`, or
+  without a terminal, `init` only verifies. Flags: `--jurisdiction`, `--bucket`, `--prefix`,
+  `--config`, `--target-org`, `--no-prompt`.
+- Config file. `./sf-evidence.yaml`, else `~/.config/sf-evidence/config.yaml`
+  (`%APPDATA%\sf-evidence\config.yaml` on Windows), sets `--sink` and `--archive` so commands
+  need no flags. `--config <path>` overrides both, flags override the config, and each command
+  prints which config it used. The config never holds a secret.
+- The collection key lives in your OS keychain (service `sf-evidence`, account
+  `r2:<account-id>:<bucket>`). Credentials resolve in this order: the AWS environment
+  variables, the keychain entry the config names, the AWS SDK default chain.
+  `@napi-rs/keyring` is an optional dependency; without it, `init` creates nothing and points
+  you at the environment-variable route.
+- `explain` lists `api.cloudflare.com` under "network destinations, during init only". It is
+  contacted by `init` and by no other command, and the "no infrastructure is created"
+  assertion now names `init` as the one exception.
+- Configuration without `init` is the AWS SDK's own. Point it at the service with `AWS_ENDPOINT_URL_S3`
   (or `AWS_ENDPOINT_URL`) and supply credentials such as `AWS_ACCESS_KEY_ID` and
   `AWS_SECRET_ACCESS_KEY`. The region is `AWS_REGION`, else `AWS_DEFAULT_REGION`, else `auto`
   when an endpoint is set. The endpoint must be `https`; `http` is allowed for `localhost`
@@ -32,8 +53,9 @@
   `AWS_REGION` or `AWS_ENDPOINT_URL_S3` shows as a failed row instead of a crash.
 - `query --sink s3` gives its refusal even when no AWS variable is set. When a custom endpoint
   is configured, the suggested `aws s3 sync` includes `--endpoint-url`.
-- R2 bucket locks are not an `object-lock` anchor, because an account admin can remove a
-  lock rule. `--anchor object-lock` is still not available.
+- R2 bucket locks are not an `object-lock` anchor, because anyone with R2 Storage Write
+  permission can clear a lock rule and delete objects at once. Lock rules protect against the
+  collection key and accidents. `--anchor object-lock` is still not available.
 - Upgrade note: the engine now needs `@cclabsnz/sf-core` ^0.13.0 and depends on
   `@aws-sdk/client-s3` pinned to 3.1168.0. The plugins depend on the engine at `^0.4.0`.
 

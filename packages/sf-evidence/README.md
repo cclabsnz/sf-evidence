@@ -60,7 +60,53 @@ when someone has to act.
 | `verify` | Walks the hash chain and says what that does and does not prove. |
 | `explain` | Prints every query, file write and network destination, before you run anything. |
 | `doctor` | Checks this machine and archive are ready. Contacts an org only if you pass `--target-org`. |
+| `init` | `--sink s3` only. Sets up a Cloudflare R2 bucket, a bucket-scoped key in your OS keychain and a config file, asking before each item. The only command that contacts `api.cloudflare.com`. |
 | `query` | SQL over the archive. In the separate [`@cclabsnz/sf-evidence-query`](https://www.npmjs.com/package/@cclabsnz/sf-evidence-query) plugin; see below. |
+
+### `init`
+
+```bash
+sf evidence init --sink s3
+sf evidence init --sink s3 --target-org prod --jurisdiction eu
+sf evidence init --sink s3 --no-prompt --json     # verify an existing setup, create nothing
+```
+
+| Flag | Meaning |
+|---|---|
+| `--sink` | Required. Only `s3` (Cloudflare R2) is supported. |
+| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. |
+| `--bucket` | Bucket name to offer. Defaults to `sf-evidence`. |
+| `--prefix` | Folder inside the bucket that holds the archive. Defaults to `sf-evidence`. |
+| `--config` | Where to write the config. Defaults to the user config file. |
+| `--target-org`, `-o` | Org whose archive gets lock rules. Defaults to the `sf` default org. Read from local `sf` auth; the org is not contacted. |
+| `--no-prompt` | Verify the existing setup only: no prompts, nothing created. `--json` requires it. |
+
+You paste one temporary bootstrap token, created in the Cloudflare dashboard with two
+permissions (Account · Account API Tokens · Edit, and Account · Workers R2 Storage · Edit).
+`init` then asks yes or no before it creates the bucket, optional lock rules, a collection
+key limited to that bucket, an optional read-only auditor key and the config. At the end it
+offers to delete the bootstrap token, and the default is yes. The token is held in memory
+only: never written to disk, the config, the keychain, logs or `--json` output.
+[Store the archive on Cloudflare R2](https://github.com/cclabsnz/sf-evidence/blob/main/docs/store-on-cloudflare-r2.md)
+has the dashboard steps.
+
+R2 has to be switched on first, at `https://dash.cloudflare.com/?to=/:account/r2/overview`.
+Cloudflare may ask for a payment method. Lock rules protect against the collection key and
+accidents, not against a Cloudflare account admin.
+
+### The config file and the keychain
+
+With a config in place, `collect`, `status`, `verify`, `doctor` and `explain` need no
+`--sink` or `--archive`. The config is `./sf-evidence.yaml` if present, else the user file
+(`~/.config/sf-evidence/config.yaml`, honouring `XDG_CONFIG_HOME`; `%APPDATA%\sf-evidence\config.yaml`
+on Windows). `--config <path>` overrides both, and a command prints which config it used.
+Flags override the config.
+
+`init` stores the collection key in your OS keychain under service `sf-evidence`, account
+`r2:<account-id>:<bucket>`. The config names that entry and never holds a secret. Credentials
+resolve in this order: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the environment,
+the keychain entry the config names, then the AWS SDK default chain. For CI, set the
+environment variables and skip the keychain.
 
 ### `collect`
 
@@ -350,14 +396,16 @@ as it stands:
    then the manifest, then the head pointer — an interruption can leave orphan record files,
    never a manifest pointing at a file that doesn't exist).
 3. **Every network destination** — for a default configuration this is exactly one entry: the
-   org's My Domain host. Nothing else is contacted. With `--sink s3` it adds the host the AWS SDK
+   org's My Domain host. Nothing else is contacted by `collect`. With `--sink s3` it adds the host the AWS SDK
    actually connects to (`<bucket>.s3.<region>.amazonaws.com` for AWS, the endpoint's host for R2)
    and the SDK's credential providers: EC2 instance metadata (`http://169.254.169.254`, tried as
    a last resort unless `AWS_EC2_METADATA_DISABLED=true`), container credentials
    (`http://169.254.170.2`) when configured, and STS and SSO over https when configured.
+   A separate heading, **during init only**, lists `https://api.cloudflare.com`, which only
+   `sf evidence init` contacts, with the bootstrap token held in memory.
 
 It also states its negative assertions — no DML, no telemetry, no third-party endpoint, no
-infrastructure creation — each paired with the mechanism that backs it (a static invariant
+infrastructure creation outside interactive `init` — each paired with the mechanism that backs it (a static invariant
 test enforced in this repo's own CI, or a fact about the code you can re-verify by reading
 it), rather than as an unqualified claim. This is intended to be the first thing a security
 reviewer runs, so they don't have to read the source to decide whether to approve it.

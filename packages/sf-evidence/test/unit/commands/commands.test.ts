@@ -409,6 +409,14 @@ describe('sf evidence commands', () => {
       expect(out()).toContain('NETWORK DESTINATIONS');
       expect(out()).toContain('WHAT THIS PLUGIN DOES NOT DO');
       expect(result.destinations).toHaveLength(1);
+      // api.cloudflare.com appears only under the init-only heading, after NETWORK DESTINATIONS.
+      const text = out();
+      const initOnly = text.indexOf('NETWORK DESTINATIONS, DURING INIT ONLY');
+      expect(initOnly).toBeGreaterThan(text.indexOf('NETWORK DESTINATIONS'));
+      expect(text.indexOf('api.cloudflare.com')).toBeGreaterThan(initOnly);
+      expect(text.indexOf('api.cloudflare.com')).toBeLessThan(text.indexOf('WHAT THIS PLUGIN DOES NOT DO'));
+      expect(text.slice(0, initOnly)).not.toContain('api.cloudflare.com');
+      expect(result.initOnlyDestinations[0]).toMatchObject({ host: 'api.cloudflare.com' });
       expect(process.exitCode).toBeUndefined();
     });
 

@@ -346,8 +346,15 @@ describe('s3 sink explanation', () => {
   });
 
   it('names S3Sink.init under the no-infrastructure assertion', () => {
-    const a = e.assertions.find((x) => x.claim === 'No infrastructure is created.');
+    const a = e.assertions.find((x) => x.claim.startsWith('No infrastructure is created'));
     expect(a!.mechanism).toContain('S3Sink.init');
+  });
+
+  it('says the only exception to no-infrastructure is interactive init, item by item', () => {
+    const a = e.assertions.find((x) => x.claim.startsWith('No infrastructure is created'));
+    expect(a!.claim).toMatch(/interactive/i);
+    expect(a!.claim).toMatch(/sf evidence init/);
+    expect(a!.mechanism).toMatch(/yes or no|asks/i);
   });
 
   it('falls back to the location when the endpoint is not a URL', () => {
@@ -358,5 +365,35 @@ describe('s3 sink explanation', () => {
     );
     const x = buildExplanation({ sources: ['audit-trail'], sinks: [odd], instanceUrl: 'https://example.my.salesforce.com' });
     expect(x.destinations.some((d) => d.host === 's3://b/p')).toBe(true);
+  });
+
+  describe('destinations during init only (C2)', () => {
+    const build = (sinks: Parameters<typeof buildExplanation>[0]['sinks']) =>
+      buildExplanation({ sources: ['audit-trail'], sinks, instanceUrl: 'https://example.my.salesforce.com' });
+
+    it('lists api.cloudflare.com under initOnlyDestinations, with the bootstrap token held in memory', () => {
+      const d = build([new LocalSink('/tmp/archive')]).initOnlyDestinations;
+      expect(d).toHaveLength(1);
+      expect(d[0]).toMatchObject({ host: 'api.cloudflare.com', protocol: 'https' });
+      expect(d[0]!.credentialSource).toMatch(/bootstrap token/i);
+      expect(d[0]!.credentialSource).toMatch(/memory/i);
+      expect(d[0]!.credentialSource).toMatch(/never written/i);
+    });
+
+    it('never lists api.cloudflare.com among the destinations of any sink configuration', () => {
+      const store = new MemoryObjectStore();
+      const s3 = new S3Sink({ bucket: 'b', prefix: 'p' }, resolveS3Endpoint({ AWS_ENDPOINT_URL_S3: 'https://acct123.r2.cloudflarestorage.com' }), store);
+      for (const sinks of [[new LocalSink('/tmp/a')], [new GitSink('/tmp/a', {})], [s3]]) {
+        expect(build(sinks).destinations.map((x) => x.host)).not.toContain('api.cloudflare.com');
+      }
+    });
+
+    it('lists the same init-only destination whatever the sink', () => {
+      expect(build([new LocalSink('/tmp/a')]).initOnlyDestinations).toEqual(build([new GitSink('/tmp/a', {})]).initOnlyDestinations);
+    });
+
+    it('carries no credential value', () => {
+      expect(JSON.stringify(build([new LocalSink('/tmp/a')]).initOnlyDestinations)).not.toMatch(/[0-9a-f]{32}|secret|AKIA/i);
+    });
   });
 });

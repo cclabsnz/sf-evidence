@@ -71,6 +71,17 @@ function render() {
   out.push(WINDOW_NOTE);
   out.push('');
 
+  out.push('## Network destinations during init only');
+  out.push('');
+  out.push('Contacted by `sf evidence init`, and by no other command. These are the same for every sink.');
+  out.push('');
+  for (const d of first.initOnlyDestinations) {
+    out.push(`- \`${d.protocol}://${d.host}\``);
+    out.push(`  - Purpose: ${d.purpose}`);
+    out.push(`  - Credential: ${d.credentialSource}`);
+  }
+  out.push('');
+
   for (const [id, sink] of sinkSets) {
     const e = buildExplanation({ sources, sinks: [sink], instanceUrl: INSTANCE_URL });
     out.push(`## Sink: ${id}`);

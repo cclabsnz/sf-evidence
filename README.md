@@ -5,9 +5,11 @@ before that happens, into a hash-chained archive you own and can verify without 
 
 It's a read-only `sf` CLI plugin. It needs **View Setup and Configuration**, **Monitor Login History** and **API
 Enabled**, and nothing else: no View All Data, no Modify All Data. It runs no DML, sends no
-telemetry, and creates no infrastructure. The network destinations it contacts are your org
-and, if you keep the archive in S3 or R2 with `--sink s3`, your bucket's endpoint and the AWS
-SDK's credential providers. `sf evidence explain` prints every query, file write and network destination before you
+telemetry, and creates no infrastructure on its own: the one exception is `sf evidence init`,
+which sets up an R2 bucket in a terminal, item by item, after you answer yes to each. The
+network destinations it contacts are your org and, if you keep the archive in S3 or R2 with
+`--sink s3`, your bucket's endpoint and the AWS SDK's credential providers. Only `init`
+contacts `api.cloudflare.com`. `sf evidence explain` prints every query, file write and network destination before you
 run anything, and [`docs/security-statement.md`](docs/security-statement.md) is that output,
 generated from the code.
 
@@ -37,7 +39,7 @@ is close to being deleted.
 |---|---|
 | Sources | `audit-trail` (Setup Audit Trail) and `login-history` (Login History), collected by default; `limits` (org limits, sampled each run), opt in |
 | Sinks | `local` filesystem, `git` (with optional signed commits), `s3` (Cloudflare R2 or any S3-compatible bucket) |
-| Commands | `collect`, `status`, `verify`, `explain`, `doctor`, and `query` in a separate plugin |
+| Commands | `collect`, `status`, `verify`, `explain`, `doctor`, `init` (R2 setup), and `query` in a separate plugin |
 | Format | NDJSON records, JCS + SHA-256 hash chain, Merkle root per source |
 
 The Object Lock anchor, Parquet and rule packs are specified but not built yet.
@@ -46,9 +48,12 @@ The Object Lock anchor, Parquet and rule packs are specified but not built yet.
 
 `--sink s3 --archive s3://<bucket>/<prefix>` writes the same archive to Cloudflare R2 or
 another S3-compatible bucket, so it lives in storage you control instead of a folder or git
-repository. [Store the archive on Cloudflare R2](docs/store-on-cloudflare-r2.md) covers the
-bucket, a scoped token, the three environment variables and an auditor's read-only access.
-`query` can't read a bucket in place: copy it down first. The guide shows how.
+repository. To set up R2, run `sf evidence init --sink s3`: it walks you through creating
+the bucket and a key that can only touch it, keeps that key in your OS keychain, and writes
+a config file with no secrets in it, so `collect` then needs no flags or environment
+variables. [Store the archive on Cloudflare R2](docs/store-on-cloudflare-r2.md) covers the
+steps, the manual route for CI (three environment variables) and an auditor's read-only
+access. `query` can't read a bucket in place: copy it down first. The guide shows how.
 
 ## Ask the archive questions in SQL
 

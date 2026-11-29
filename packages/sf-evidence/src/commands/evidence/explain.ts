@@ -68,6 +68,14 @@ who has to sign off on running this, so they do not have to read the source firs
       this.log(`    credential: ${d.credentialSource}`);
     }
 
+    this.log('\nNETWORK DESTINATIONS, DURING INIT ONLY');
+    this.log('  Contacted by `sf evidence init`, and by no other command.');
+    for (const d of explanation.initOnlyDestinations) {
+      this.log(`  ${d.protocol}://${d.host}`);
+      this.log(`    purpose:    ${d.purpose}`);
+      this.log(`    credential: ${d.credentialSource}`);
+    }
+
     this.log('\nWHAT THIS PLUGIN DOES NOT DO');
     for (const a of explanation.assertions) {
       this.log(`  ${a.claim}`);

@@ -43,6 +43,11 @@ export interface Explanation {
   queries: QueryDescription[];
   writes: string[];
   destinations: Destination[];
+  /**
+   * Hosts contacted only by `sf evidence init`, never by collect, verify, status, doctor or
+   * explain. Kept apart from `destinations` so that list stays the truth about a collect run.
+   */
+  initOnlyDestinations: Destination[];
   assertions: Assertion[];
 }
 
@@ -57,6 +62,7 @@ export function buildExplanation(args: ExplainArgs): Explanation {
     queries: describeQueries(args.sources),
     writes: describeWrites(args.sinks),
     destinations: describeDestinations(args),
+    initOnlyDestinations: describeInitOnlyDestinations(),
     assertions: describeAssertions(args.sinks),
   };
 }
@@ -162,6 +168,27 @@ function describeDestinations(args: ExplainArgs): Destination[] {
 }
 
 /**
+ * C2: `api.cloudflare.com` is contacted only by interactive `sf evidence init`, using a bootstrap
+ * token the user pastes. The entry is constant: it does not depend on the configured sinks, and
+ * it is never merged into `destinations`, which describes what `collect` does.
+ */
+function describeInitOnlyDestinations(): Destination[] {
+  return [
+    {
+      host: 'api.cloudflare.com',
+      protocol: 'https',
+      purpose:
+        'Cloudflare API, used by `sf evidence init --sink s3` to create the R2 bucket, optional lock rules ' +
+        'and a bucket-scoped collection key, and to offer to delete the bootstrap token. Each item is created ' +
+        'only after you answer yes. No other command contacts this host.',
+      credentialSource:
+        'bootstrap token you paste at the prompt: held in memory only, never written to disk, the config, ' +
+        'the keychain, logs or --json output',
+    },
+  ];
+}
+
+/**
  * Where the AWS SDK default credential chain (used by the s3 sink) may connect to fetch
  * credentials. The chain tries, in order: environment variables, SSO, shared ini files,
  * credential_process and a web-identity token; when none yields credentials it falls back to a
@@ -256,7 +283,8 @@ function describeAssertions(sinks: Sink[]): Assertion[] {
     {
       claim:
         'No network destination beyond the org, the sink(s) and, with an s3 sink, the AWS credential ' +
-        'providers listed above under NETWORK DESTINATIONS.',
+        'providers listed above under NETWORK DESTINATIONS. The only other host, api.cloudflare.com, is ' +
+        'contacted by `sf evidence init` alone and is listed under its own heading.',
       mechanism:
         'These two entries are backed by different mechanisms and should not be read as the same ' +
         'kind of guarantee. The org entry is singular by construction, not by iteration: every ' +
@@ -283,11 +311,14 @@ function describeAssertions(sinks: Sink[]): Assertion[] {
         'guard does not scan it.',
     },
     {
-      claim: 'No infrastructure is created.',
+      claim: 'No infrastructure is created, except by interactive `sf evidence init`, item by item.',
       mechanism:
         'Every sink verifies its target exists and refuses to create it (LocalSink.init, GitSink.init, ' +
         'S3Sink.init, which lists the bucket and never creates it), ' +
-        'printing the command for you to run yourself instead.',
+        'printing the command for you to run yourself instead. The one exception is `sf evidence init --sink s3` ' +
+        'in a terminal: it asks yes or no before it creates each item (bucket, lock rules, collection key, ' +
+        'config), and with --no-prompt or without a terminal it only verifies. Provisioning code is reached ' +
+        'from no other command.',
     },
     {
       claim: 'sf evidence query (separate plugin) contacts no network destination and writes no files.',

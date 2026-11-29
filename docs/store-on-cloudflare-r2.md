@@ -6,14 +6,166 @@ does, at the same paths, so `verify` checks it the same way and an auditor can r
 without touching your Salesforce org. The same steps work for any S3-compatible service;
 R2 is the worked example.
 
+`sf evidence init --sink s3` sets this up for you. You paste one
+temporary token, answer yes or no to each item, and end up with a bucket, a key that can
+only touch that bucket, a config file with no secrets in it, and a checked connection. After
+that, `sf evidence collect` needs no flags or environment variables. [Set up with
+init](#set-up-with-init) walks through it. If you can't run `init` (a CI runner, a machine
+with no OS keychain), [Without init, or in CI](#without-init-or-in-ci) has the manual route.
+
 One limit up front: `query` can't read a bucket in place. To run SQL over it, copy the
 bucket to a folder and query the copy ([below](#query-a-bucket-archive)).
 
-Plan on about 15 minutes. You do the Cloudflare side once.
+## Set up with init
 
-## 1. Create the bucket yourself
+You need a Cloudflare account, a terminal, and the `sf` CLI logged in to your Salesforce org
+(only for lock rules, which are per org; `init` reads local `sf` auth and doesn't contact the
+org).
 
-sf-evidence never creates a bucket. It checks that the bucket exists and tells you what to
+### Before you start
+
+1. **Turn on R2.** Open `https://dash.cloudflare.com/?to=/:account/r2/overview` and enable R2.
+   Cloudflare may ask for a payment method. R2's free tier covers the storage and requests
+   this archive uses, but check [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
+   against your own volume. If you skip this, `init` opens the same page and waits for you.
+2. **Create the bootstrap token.** Open
+   `https://dash.cloudflare.com/?to=/:account/api-tokens`, choose **Create Token**, then
+   **Create Custom Token**, and add two permissions:
+   - Account · Account API Tokens · Edit
+   - Account · Workers R2 Storage · Edit
+
+   Optionally set an expiry. A day is plenty. Create the token and copy its value. `init`
+   opens the token page for you, so you can also do this step while it runs.
+
+The bootstrap token is the only broad credential in the process, and `init` handles it
+accordingly: it lives in memory, and is never written to disk, the config, the keychain,
+logs, `--json` output or an error message. `init` is also the only command that contacts
+`api.cloudflare.com`; `sf evidence explain` lists it under "during init only".
+
+### Run it
+
+```bash
+sf evidence init --sink s3
+```
+
+The flags that exist:
+
+| Flag | Meaning |
+|---|---|
+| `--sink s3` | Required. `s3` is the only sink `init` sets up. The local and git sinks need no setup. |
+| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. |
+| `--bucket` | The bucket name offered at the prompt. Defaults to `sf-evidence`. |
+| `--prefix` | The folder inside the bucket that holds the archive. Defaults to `sf-evidence`. |
+| `--config` | Where to write the config. Defaults to the user config file (below). |
+| `--target-org`, `-o` | The org whose archive gets lock rules. Defaults to the `sf` default org. |
+| `--no-prompt` | Verify the existing setup only: no prompts, nothing created. |
+
+It asks, in this order. Each item is created only after you answer yes.
+
+1. **Paste the bootstrap token.** Input is hidden. If the token can see more than one
+   Cloudflare account, you pick one.
+2. **Bucket name** and **folder (prefix)**. Bucket names are 3 to 63 lowercase letters, digits
+   and hyphens, unique within your account. If R2 isn't on yet, `init` opens the R2 page here
+   and waits.
+3. **Create the bucket?** If it already exists in your account, `init` uses it.
+4. **Lock rules.** Asked only when `init` knows your Salesforce org. Enter a number of days,
+   or press Enter for none. `init` then asks again before adding two rules for that org: one
+   over the record files, one over the manifests. It never locks `head.json` or `_state/`,
+   which `collect` rewrites on every run.
+5. **Create a collection key?** This is an R2 token that can read and write objects in this
+   one bucket and nothing else in your account. It goes into your OS keychain.
+6. **Create an auditor key?** Optional, read-only, scoped to the same bucket. It is shown
+   once, on screen, and not stored.
+7. **Write the config.** If a config already exists at that path and says something
+   different, `init` asks before replacing it.
+8. **Check the bucket.** `init` writes a small object under `_state/` with the new key and
+   reads it back, retrying for up to 30 seconds because a new key can take a few seconds to
+   start working. It leaves that object in the bucket.
+9. **Delete the bootstrap token?** The default is yes. Say yes unless you plan to re-run
+   `init` with it.
+
+If you answer no to the bucket or the collection key, `init` stops there and leaves the
+bootstrap token active. It says so, and tells you where to delete it.
+
+When it finishes, collect:
+
+```bash
+sf evidence collect --target-org my-org
+```
+
+### Where things end up
+
+The collection key is in your OS keychain (macOS Keychain, Windows Credential Manager, or
+the Linux Secret Service) under service `sf-evidence`, account `r2:<account-id>:<bucket>`.
+The config names that entry and holds no secret:
+
+```yaml
+sink: s3
+archive: s3://sf-evidence/sf-evidence
+endpoint: https://<account-id>.r2.cloudflarestorage.com
+region: auto
+credentials:
+  store: keychain
+  service: sf-evidence
+  account: r2:<account-id>:sf-evidence
+```
+
+The config file is `./sf-evidence.yaml` if there is one in the current directory, otherwise
+the user config: `$XDG_CONFIG_HOME/sf-evidence/config.yaml` (`~/.config/sf-evidence/config.yaml`
+by default), or `%APPDATA%\sf-evidence\config.yaml` on Windows. `--config <path>` overrides
+both. Every command prints which config it used, and `doctor` shows the credential source.
+`init` writes the user config unless you pass `--config`; if you point it somewhere else,
+pass the same `--config` to `collect`.
+
+Credentials resolve in this order: `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the
+environment, then the keychain entry the config names, then the AWS SDK's default chain. A
+keychain entry that exists but can't be read is an error, not a fall-through to another
+identity.
+
+### Re-running, and the non-interactive check
+
+Run `init` again at any time. It finds the bucket and the keychain entry, keeps the existing
+key unless you ask for a new one, and asks before changing anything. A replaced key's old
+token still exists in Cloudflare; `init` tells you to delete it.
+
+`sf evidence init --sink s3 --no-prompt` is a check for scripts: it reads the config and the
+keychain entry, lists the bucket once with the stored key, and creates nothing. It also runs
+this way when there is no terminal. `--json` requires `--no-prompt`.
+
+### If something goes wrong
+
+- **`R2 is not enabled on this Cloudflare account`**: turn it on at the R2 page above, then
+  re-run. Nothing was created.
+- **`missing the permission ...`** or a 401 or 403: the bootstrap token lacks one of the two
+  permissions. Edit it in the dashboard, or create a new one, then re-run.
+- **`The OS keychain is not available`**: `init` creates nothing without somewhere safe to
+  put the key. Use the manual route below.
+- **The bucket did not accept the key after 30 seconds**: the key is already in your
+  keychain. Check the bucket in the dashboard and re-run `init`.
+- **A failure after you pasted the token**: the bootstrap token is still active, and the
+  message says so. Delete it in the dashboard if you won't re-run.
+
+### What lock rules do and don't do
+
+A lock rule stops the collection key, and you by accident, from deleting or overwriting
+archived files for the days you chose. It doesn't stop an account admin. In the spike behind
+this feature, a token with R2 Storage Write cleared the bucket's lock rules and deleted a
+locked object straight away. That is why `verify` doesn't treat an R2 lock as an anchor and
+`--anchor object-lock` isn't available. Lock rules also mean you can't stop paying for stored
+files before the lock ends.
+
+## Without init, or in CI
+
+Use this route when `init` can't run: on a CI runner, on a machine with no OS keychain, or
+for an S3-compatible service other than R2. You create the bucket and the key by hand, and
+supply credentials through the environment. Environment credentials win over the keychain, so
+this route also overrides an `init` setup.
+
+The manual route takes about 15 minutes. You do the Cloudflare side once.
+
+### 1. Create the bucket yourself
+
+Outside `init`, sf-evidence never creates a bucket. It checks that the bucket exists and tells you what to
 run if it doesn't. Create it in the Cloudflare dashboard (**R2 → Create bucket**), or with
 Wrangler:
 
@@ -28,7 +180,7 @@ If you skip this step, the first command fails with
 `Bucket does not exist: sf-evidence` and prints this same `wrangler` command. For a
 service other than R2 it prints `aws s3 mb s3://sf-evidence` instead.
 
-## 2. Create an API token for the collector
+### 2. Create an API token for the collector
 
 1. In the Cloudflare dashboard go to **R2 → Manage API tokens → Create API token**.
 2. Set the permission to **Object Read & Write**.
@@ -42,7 +194,7 @@ AWS because sf-evidence reads credentials through the AWS SDK's default chain, w
 accepts. Nothing here talks to AWS's own services, but see the note on instance metadata
 below.
 
-## 3. Set the three environment variables
+### 3. Set the three environment variables
 
 ```bash
 export AWS_ACCESS_KEY_ID=<Access Key ID from step 2>
@@ -63,7 +215,7 @@ You don't need to set a region. When an endpoint is set and no region is, sf-evi
 `auto`, which is what R2 expects. If you do set `AWS_REGION` (or `AWS_DEFAULT_REGION`),
 that value wins. `AWS_ENDPOINT_URL` also works if `AWS_ENDPOINT_URL_S3` isn't set.
 
-### Turn off the instance-metadata fallback for scheduled jobs
+#### Turn off the instance-metadata fallback for scheduled jobs
 
 ```bash
 export AWS_EC2_METADATA_DISABLED=true
@@ -78,7 +230,7 @@ that can hand it the runner's own role. With the variable set, the same mistake 
 away with a missing-credentials error. `sf evidence explain --sink s3` lists this endpoint, and
 the container-credential, STS and SSO endpoints the SDK can also use.
 
-## 4. Collect, status, verify
+### 4. Collect, status, verify
 
 The archive location is `s3://<bucket>/<prefix>`. The prefix is optional; use one if the
 bucket holds other things, or if several teams share it. Here the prefix is `acme-prod`:
@@ -124,9 +276,9 @@ show that nobody with write access rewrote the whole chain, which is why the tok
 for collection should be held by as few people as possible. Revoke the auditor's token when
 the audit closes.
 
-## Optional: bucket lock rules
+## Optional: bucket lock rules by hand
 
-R2 can refuse deletes and overwrites under a prefix for a period you choose. Add two rules.
+`init` can add these for you (step 4 above). To do it yourself: R2 can refuse deletes and overwrites under a prefix for a period you choose. Add two rules.
 The lock prefix is the full object key prefix, so it includes your archive prefix
 (`acme-prod/` here):
 
@@ -152,8 +304,8 @@ and `collect` overwrites it every run, and `_state/` holds derived state that is
 too. A lock on either makes the next `collect` fail. The `_chain/0` prefix matches
 manifests and doesn't match `head.json`, which is why it's written that way.
 
-A lock is not an anchor. A Cloudflare account admin can remove a lock rule and then delete
-the objects, so `verify` doesn't treat R2 locks as tamper-evidence, and
+A lock is not an anchor. Anyone with R2 Storage Write permission can clear a lock rule and
+then delete the objects at once, so `verify` doesn't treat R2 locks as tamper-evidence, and
 `--anchor object-lock` is not available. The rules guard against an accidental delete and
 against a stolen collector token. They don't protect you from the person who administers
 the account.

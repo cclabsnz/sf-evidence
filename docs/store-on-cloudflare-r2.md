@@ -25,9 +25,8 @@ org).
 ### Before you start
 
 1. **Turn on R2.** Open `https://dash.cloudflare.com/?to=/:account/r2/overview` and enable R2.
-   Cloudflare may ask for a payment method. R2's free tier covers the storage and requests
-   this archive uses, but check [R2 pricing](https://developers.cloudflare.com/r2/pricing/)
-   against your own volume. If you skip this, `init` opens the same page and waits for you.
+   Cloudflare may ask for a payment method. R2 has a free tier; check
+   [R2 pricing](https://developers.cloudflare.com/r2/pricing/) against your own volume. If you skip this, `init` opens the same page and waits for you.
 2. **Create the bootstrap token.** Open
    `https://dash.cloudflare.com/?to=/:account/api-tokens`, choose **Create Token**, then
    **Create Custom Token**, and add two permissions:
@@ -53,7 +52,7 @@ The flags that exist:
 | Flag | Meaning |
 |---|---|
 | `--sink s3` | Required. `s3` is the only sink `init` sets up. The local and git sinks need no setup. |
-| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. |
+| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. Only `default` has been tested end to end; `eu` and `fedramp` follow Cloudflare's documented pattern but are untested. |
 | `--bucket` | The bucket name offered at the prompt. Defaults to `sf-evidence`. |
 | `--prefix` | The folder inside the bucket that holds the archive. Defaults to `sf-evidence`. |
 | `--config` | Where to write the config. Defaults to the user config file (below). |
@@ -95,8 +94,11 @@ sf evidence collect --target-org my-org
 
 ### Where things end up
 
-The collection key is in your OS keychain (macOS Keychain, Windows Credential Manager, or
-the Linux Secret Service) under service `sf-evidence`, account `r2:<account-id>:<bucket>`.
+`init` and the keychain have been tested on macOS. Windows and Linux are expected to work but
+are untested, and so are the Windows paths below.
+
+The collection key is in your OS keychain (Keychain on macOS, Credential Manager on Windows,
+Secret Service on Linux) under service `sf-evidence`, account `r2:<account-id>:<bucket>`.
 The config names that entry and holds no secret:
 
 ```yaml

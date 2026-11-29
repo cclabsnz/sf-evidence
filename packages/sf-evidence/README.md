@@ -67,14 +67,14 @@ when someone has to act.
 
 ```bash
 sf evidence init --sink s3
-sf evidence init --sink s3 --target-org prod --jurisdiction eu
+sf evidence init --sink s3 --target-org prod --bucket acme-evidence
 sf evidence init --sink s3 --no-prompt --json     # verify an existing setup, create nothing
 ```
 
 | Flag | Meaning |
 |---|---|
 | `--sink` | Required. Only `s3` (Cloudflare R2) is supported. |
-| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. |
+| `--jurisdiction` | `default`, `eu` or `fedramp`. Defaults to `default`. Only `default` has been tested end to end; `eu` and `fedramp` follow Cloudflare's documented pattern but are untested. |
 | `--bucket` | Bucket name to offer. Defaults to `sf-evidence`. |
 | `--prefix` | Folder inside the bucket that holds the archive. Defaults to `sf-evidence`. |
 | `--config` | Where to write the config. Defaults to the user config file. |
@@ -99,7 +99,7 @@ accidents, not against a Cloudflare account admin.
 With a config in place, `collect`, `status`, `verify`, `doctor` and `explain` need no
 `--sink` or `--archive`. The config is `./sf-evidence.yaml` if present, else the user file
 (`~/.config/sf-evidence/config.yaml`, honouring `XDG_CONFIG_HOME`; `%APPDATA%\sf-evidence\config.yaml`
-on Windows). `--config <path>` overrides both, and a command prints which config it used.
+on Windows, untested). `--config <path>` overrides both, and a command prints which config it used.
 Flags override the config.
 
 `init` stores the collection key in your OS keychain under service `sf-evidence`, account

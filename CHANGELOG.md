@@ -20,6 +20,9 @@
   (`%APPDATA%\sf-evidence\config.yaml` on Windows), sets `--sink` and `--archive` so commands
   need no flags. `--config <path>` overrides both, flags override the config, and each command
   prints which config it used. The config never holds a secret.
+  `init` and the keychain are tested on macOS only; Windows and Linux, including the
+  Windows config path, are expected to work but are untested. Only the default R2
+  jurisdiction is tested; `eu` and `fedramp` are not.
 - The collection key lives in your OS keychain (service `sf-evidence`, account
   `r2:<account-id>:<bucket>`). Credentials resolve in this order: the AWS environment
   variables, the keychain entry the config names, the AWS SDK default chain.

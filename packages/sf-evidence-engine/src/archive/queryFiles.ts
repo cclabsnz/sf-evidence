@@ -1,3 +1,4 @@
+import { isS3Uri, parseS3Uri, resolveS3Endpoint } from '@cclabsnz/sf-core/storage';
 import type { Sink } from '../types/sink.js';
 import type { SourceId } from '../types/record.js';
 import { sep } from 'node:path';
@@ -23,6 +24,35 @@ export interface QueryFiles {
   rejectedPaths: number;
 }
 
+/**
+ * Why a sink with no local root cannot be queried, and what to do instead. Shared with the query
+ * command.
+ *
+ * Takes the sink, or an `s3://` archive URI on its own, so `query` can refuse an s3 archive
+ * before resolving an endpoint: the refusal must not need AWS_REGION or credentials. The `aws s3
+ * sync` suggestion carries `--endpoint-url` when the environment names a valid custom endpoint
+ * (R2, MinIO); an endpoint that fails validation is left out rather than echoed.
+ */
+export function queryRefusal(sink: Sink | string, env: NodeJS.ProcessEnv = process.env): string {
+  const id = typeof sink === 'string' ? 's3' : sink.id;
+  let location = typeof sink === 'string' ? sink : sink.describe().location;
+  let endpointFlag = '';
+  if (isS3Uri(location)) {
+    const { bucket, prefix } = parseS3Uri(location);
+    location = prefix === '' ? `s3://${bucket}` : `s3://${bucket}/${prefix}`;
+    try {
+      const ep = resolveS3Endpoint(env);
+      if (ep.custom) endpointFlag = ` --endpoint-url ${ep.endpoint}`;
+    } catch {
+      // No region and no endpoint, or an invalid endpoint: plain AWS syntax, nothing echoed.
+    }
+  }
+  return (
+    `The ${id} sink can't be queried in place. Copy the archive locally first: ` +
+    `aws s3 sync${endpointFlag} ${location} ./sf-evidence-copy, then run query with --sink local --archive ./sf-evidence-copy.`
+  );
+}
+
 async function orgLabel(sink: Sink, orgId: string): Promise<string | null> {
   try {
     const v: unknown = JSON.parse((await sink.readFile(orgJsonPath(orgId))).toString('utf8'));
@@ -44,7 +74,7 @@ async function orgLabel(sink: Sink, orgId: string): Promise<string | null> {
 export async function resolveQueryFiles(sink: Sink, orgIds: string[]): Promise<QueryFiles> {
   const root = sink.queryRoot();
   if (root === null) {
-    throw new Error(`The ${sink.id} sink has no local root, so its archive cannot be queried in place.`);
+    throw new Error(queryRefusal(sink));
   }
   const sets = new Map<SourceId, Set<string>>();
   const orgLabels: Record<string, string | null> = {};

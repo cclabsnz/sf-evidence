@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve, sep } from 'node:path';
 import { manifestPath, headPath, orgPrefix, parseOrgDir, stateFilePath, CHAIN_DIR } from './layout.js';
 import { manifestHash } from '../chain/manifestBuilder.js';
-import { toIsoMs } from '../lib/time.js';
+import { MANIFEST_FILE_RE, buildHead, seqClaimedError, serializeManifest } from './artifacts.js';
 import type { ChainHead, Manifest } from '../types/manifest.js';
 import type {
   OrphanFile,
@@ -133,7 +133,7 @@ export class LocalSink implements Sink {
       throw err;
     }
     return entries
-      .filter((n) => /^\d{8}\.manifest\.json$/.test(n))
+      .filter((n) => MANIFEST_FILE_RE.test(n))
       .map((n) => Number.parseInt(n.slice(0, 8), 10))
       .sort((a, b) => a - b);
   }
@@ -164,7 +164,7 @@ export class LocalSink implements Sink {
   public async putBatch(batch: PreparedBatch): Promise<PutOutcome> {
     const mPath = manifestPath(batch.orgId, batch.manifest.seq);
     if (await this.exists(mPath)) {
-      throw this.seqClaimedError(batch.manifest.seq, batch.orgId);
+      throw seqClaimedError(batch.manifest.seq, batch.orgId);
     }
 
     // Invariant S1 — record files first.
@@ -179,27 +179,16 @@ export class LocalSink implements Sink {
     // overwriting (SPEC.md's conditional-write requirement for sinks that lack one natively).
     const hash = manifestHash(batch.manifest);
     try {
-      await this.writeArtifactExclusive(
-        mPath,
-        Buffer.from(JSON.stringify(batch.manifest, null, 2) + '\n', 'utf8'),
-      );
+      await this.writeArtifactExclusive(mPath, serializeManifest(batch.manifest));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw this.seqClaimedError(batch.manifest.seq, batch.orgId);
+        throw seqClaimedError(batch.manifest.seq, batch.orgId);
       }
       throw err;
     }
 
     // Then, last of all, the head pointer.
-    const head: ChainHead = {
-      seq: batch.manifest.seq,
-      manifest_hash: hash,
-      updated_at: toIsoMs(new Date()),
-    };
-    await this.writeArtifact(
-      headPath(batch.orgId),
-      Buffer.from(JSON.stringify(head, null, 2) + '\n', 'utf8'),
-    );
+    await this.writeArtifact(headPath(batch.orgId), buildHead(batch.manifest).bytes);
 
     return { written: true, manifestSeq: batch.manifest.seq, manifestHash: hash };
   }
@@ -286,13 +275,6 @@ export class LocalSink implements Sink {
     } catch {
       // Deliberately ignored — see doc comment above.
     }
-  }
-
-  private seqClaimedError(seq: number, orgId: string): Error {
-    return new Error(
-      `Manifest sequence ${seq} already exists for org ${orgId}. ` +
-        'Another run may have claimed it; re-read head and retry.',
-    );
   }
 
   private async exists(relPath: string): Promise<boolean> {

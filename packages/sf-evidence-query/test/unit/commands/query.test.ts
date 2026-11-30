@@ -117,6 +117,37 @@ describe('sf evidence query', () => {
   const orgA = ['--org-id', FIXTURE.orgA];
   const out = (): string => logged.join('\n');
 
+  const AWS_VARS = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL'] as const;
+  async function withAwsEnv<T>(set: Partial<Record<(typeof AWS_VARS)[number], string>>, fn: () => Promise<T>): Promise<T> {
+    const saved = AWS_VARS.map((k) => [k, process.env[k]] as const);
+    for (const k of AWS_VARS) delete process.env[k];
+    Object.assign(process.env, set);
+    try {
+      return await fn();
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  }
+
+  it('--sink s3 refuses with the sync guidance with no AWS environment at all', async () => {
+    const { error, exit } = await withAwsEnv({}, () =>
+      query([...orgA, '--view', 'setup_changes', '--sink', 's3'], undefined, 's3://b/p'),
+    );
+    expect(exit).not.toBe(EXIT.OK);
+    expect(error?.message).toContain('aws s3 sync s3://b/p ./sf-evidence-copy');
+    expect(error?.message).not.toMatch(/AWS_REGION/);
+  });
+
+  it('--sink s3 adds --endpoint-url to the sync suggestion for a custom endpoint', async () => {
+    const { error } = await withAwsEnv({ AWS_ENDPOINT_URL_S3: 'https://acct.r2.cloudflarestorage.com' }, () =>
+      query([...orgA, '--view', 'setup_changes', '--sink', 's3'], undefined, 's3://b/p/'),
+    );
+    expect(error?.message).toContain('aws s3 sync --endpoint-url https://acct.r2.cloudflarestorage.com s3://b/p ./sf-evidence-copy');
+  });
+
   it('--view setup_changes --format json gives org A rows ordered by occurred_at_utc, with the orphan warning', async () => {
     const { result, exit } = await query([...orgA, '--view', 'setup_changes', '--format', 'json']);
 

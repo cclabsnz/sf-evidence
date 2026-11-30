@@ -1,6 +1,7 @@
 import { SfCommand, Flags } from '@salesforce/sf-plugins-core';
 import { buildExplanation, type Explanation } from '@cclabsnz/sf-evidence-engine';
-import { DEFAULT_ARCHIVE, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import type { SourceId } from '@cclabsnz/sf-evidence-engine';
 
 const WINDOW_NOTE =
@@ -24,8 +25,12 @@ who has to sign off on running this, so they do not have to read the source firs
 
   public static readonly flags = {
     source: Flags.string({ summary: 'Sources to explain.', default: 'audit-trail,login-history' }),
-    sink: Flags.string({ summary: 'Sinks to explain.', default: 'local' }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
+    sink: Flags.string({ summary: 'Sinks to explain. Defaults to the config file, else local.' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
     'instance-url': Flags.string({
       summary: 'Org instance URL to show as the query destination.',
       default: 'https://<your-org>.my.salesforce.com',
@@ -35,9 +40,12 @@ who has to sign off on running this, so they do not have to read the source firs
   public async run(): Promise<Explanation> {
     const { flags } = await this.parse(EvidenceExplain);
 
+    const settings = await commandSettings(this, flags);
+    // The keychain module is loaded so the credential source can be named; no entry is read.
+    const deps = await sinkDeps(settings);
     const explanation = buildExplanation({
       sources: flags.source.split(',').map((s) => s.trim()) as SourceId[],
-      sinks: flags.sink.split(',').map((id) => resolveSink(id.trim(), flags.archive)),
+      sinks: settings.sink.split(',').map((id) => resolveSink(id.trim(), settings.archive, {}, deps)),
       instanceUrl: flags['instance-url'],
     });
 
@@ -55,6 +63,14 @@ who has to sign off on running this, so they do not have to read the source firs
 
     this.log('\nNETWORK DESTINATIONS');
     for (const d of explanation.destinations) {
+      this.log(`  ${d.protocol}://${d.host}`);
+      this.log(`    purpose:    ${d.purpose}`);
+      this.log(`    credential: ${d.credentialSource}`);
+    }
+
+    this.log('\nNETWORK DESTINATIONS, DURING INIT ONLY');
+    this.log('  Contacted by `sf evidence init`, and by no other command.');
+    for (const d of explanation.initOnlyDestinations) {
       this.log(`  ${d.protocol}://${d.host}`);
       this.log(`    purpose:    ${d.purpose}`);
       this.log(`    credential: ${d.credentialSource}`);

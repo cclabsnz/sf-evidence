@@ -660,6 +660,26 @@ async function collectRoundEntry(
   };
 }
 
+/** Where a partial write may have left data, by sink kind: an object store has no disk. */
+function leftoversNote(canonical: readonly Sink[]): string {
+  const s3 = canonical.some((s) => s.id === 's3');
+  const disk = canonical.some((s) => s.id !== 's3');
+  if (s3 && disk) return 'Files may already be on disk, and objects in the bucket';
+  return s3 ? 'Objects may already be in the bucket' : 'Files may already be on disk';
+}
+
+/** The verify command for each canonical sink; an s3 archive needs --sink and its s3:// location. */
+function verifyCommands(canonical: readonly Sink[], orgId: string): string {
+  const cmds = new Set(
+    canonical.map((s) =>
+      s.id === 's3'
+        ? `\`sf evidence verify --org-id ${orgId} --sink s3 --archive ${s.describe().location}\``
+        : `\`sf evidence verify --org-id ${orgId}\``,
+    ),
+  );
+  return [...cmds].join(' and ');
+}
+
 /**
  * Collection is committed in rounds of `ROUND_MS` of event time: each round is collected,
  * built into one manifest and written to every sink before the next round is collected. A
@@ -829,10 +849,10 @@ export async function runCollect(args: RunCollectArgs): Promise<CollectResult> {
           // there, and would be the same overclaim in the opposite direction. Rounds before
           // this one stay written.
           throw new Error(
-            'No canonical sink completed this run. Files may already be on disk: sinks write ' +
+            `No canonical sink completed this run. ${leftoversNote(canonical)}: sinks write ` +
               'record files, then the manifest, then the head pointer, so a failure partway ' +
               'through leaves what was written before it. Nothing here can tell you how far ' +
-              `each sink got — run \`sf evidence verify --org-id ${args.orgId}\` to see what ` +
+              `each sink got — run ${verifyCommands(canonical, args.orgId)} to see what ` +
               `the archive actually holds before retrying. ${failures.join('; ')}`,
           );
         }

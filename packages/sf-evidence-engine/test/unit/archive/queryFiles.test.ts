@@ -1,8 +1,10 @@
 import { mkdtemp, rm, writeFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { MemoryObjectStore } from '@cclabsnz/sf-core/storage/testing';
+import { S3Sink } from '../../../src/sinks/s3.js';
 import { LocalSink } from '../../../src/sinks/local.js';
-import { resolveQueryFiles } from '../../../src/archive/queryFiles.js';
+import { queryRefusal, resolveQueryFiles } from '../../../src/archive/queryFiles.js';
 import { orgJsonPath } from '../../../src/archive/metadata.js';
 import { absoluteRecordPath, manifestPath } from '../../../src/sinks/layout.js';
 import { buildBatch } from '../../../src/chain/manifestBuilder.js';
@@ -164,7 +166,34 @@ describe('resolveQueryFiles', () => {
   });
 
   it('throws naming the sink when it has no queryable root', async () => {
-    const fake = { id: 's3', queryRoot: () => null } as unknown as LocalSink;
+    const fake = { id: 's3', queryRoot: () => null, describe: () => ({ location: 's3://b/p' }) } as unknown as LocalSink;
     await expect(resolveQueryFiles(fake, [ORG_ID])).rejects.toThrow(/s3/);
+  });
+});
+
+describe('resolveQueryFiles on an s3 sink', () => {
+  it('refuses, naming the sync-then-query-locally route', async () => {
+    const sink = new S3Sink(
+      { bucket: 'b', prefix: 'p' },
+      { endpoint: 'https://s3.ap-southeast-2.amazonaws.com', region: 'ap-southeast-2', custom: false },
+      new MemoryObjectStore(),
+    );
+    await expect(resolveQueryFiles(sink, [ORG_ID])).rejects.toThrow(/aws s3 sync s3:\/\/b\/p/);
+  });
+});
+
+describe('queryRefusal', () => {
+  it('refuses an s3:// URI with no AWS environment, in plain AWS syntax', () => {
+    expect(queryRefusal('s3://b/p/', {})).toContain('aws s3 sync s3://b/p ./sf-evidence-copy');
+  });
+
+  it('adds --endpoint-url only for a valid custom endpoint, and never echoes an invalid one', () => {
+    expect(queryRefusal('s3://b', { AWS_ENDPOINT_URL_S3: 'https://acct.r2.cloudflarestorage.com' })).toContain(
+      'aws s3 sync --endpoint-url https://acct.r2.cloudflarestorage.com s3://b ./sf-evidence-copy',
+    );
+    expect(queryRefusal('s3://b', { AWS_REGION: 'ap-southeast-2' })).not.toContain('--endpoint-url');
+    const bad = queryRefusal('s3://b', { AWS_ENDPOINT_URL_S3: 'https://user:hunter2@x.example.com' });
+    expect(bad).not.toContain('hunter2');
+    expect(bad).not.toContain('--endpoint-url');
   });
 });

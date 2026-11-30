@@ -1,6 +1,6 @@
 {
   "name": "@cclabsnz/sf-evidence-engine",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Collection, hash chain, sinks and archive reading behind sf evidence: the read-only Salesforce audit-data archive format, usable without the sf CLI.",
   "license": "Apache-2.0",
   "author": "CloudCounsel Limited",
@@ -56,7 +56,9 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@cclabsnz/sf-core": "^0.3.0"
+    "@aws-sdk/client-s3": "3.1168.0",
+    "@cclabsnz/sf-core": "^0.14.0",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.1",

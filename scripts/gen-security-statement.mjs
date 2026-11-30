@@ -6,12 +6,17 @@
 //   node scripts/gen-security-statement.mjs            write docs/security-statement.md
 //   node scripts/gen-security-statement.mjs --stdout   print it instead
 import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const engine = await import(pathToFileURL(resolve(root, 'packages/sf-evidence-engine/lib/index.js')).href);
-const { buildExplanation, COLLECTORS, LocalSink, GitSink } = engine;
+const { buildExplanation, COLLECTORS, LocalSink, GitSink, resolveSink } = engine;
+// The in-memory store from the sf-core copy the engine resolves, so the s3 entry never loads the
+// AWS SDK and never touches a network; describe() is all the statement calls.
+const engineRequire = createRequire(resolve(root, 'packages/sf-evidence-engine/package.json'));
+const { MemoryObjectStore } = await import(pathToFileURL(engineRequire.resolve('@cclabsnz/sf-core/storage/testing')).href);
 
 const INSTANCE_URL = 'https://<your-org>.my.salesforce.com';
 const ARCHIVE = './sf-evidence-archive';
@@ -23,6 +28,14 @@ const sources = Object.keys(COLLECTORS);
 const sinkSets = [
   ['local', new LocalSink(ARCHIVE)],
   ['git', new GitSink(ARCHIVE, {})],
+  // A fixed environment, never the shell's: an R2 endpoint whose account id is a URL-legal placeholder (`<` and `>` are not).
+  [
+    's3',
+    resolveSink('s3', 's3://<bucket>/<prefix>', {}, {
+      env: { AWS_ENDPOINT_URL_S3: 'https://account-id.r2.cloudflarestorage.com' },
+      store: new MemoryObjectStore(),
+    }),
+  ],
 ];
 
 function render() {
@@ -56,6 +69,17 @@ function render() {
     }
   }
   out.push(WINDOW_NOTE);
+  out.push('');
+
+  out.push('## Network destinations during init only');
+  out.push('');
+  out.push('Contacted by `sf evidence init`, and by no other command. These are the same for every sink.');
+  out.push('');
+  for (const d of first.initOnlyDestinations) {
+    out.push(`- \`${d.protocol}://${d.host}\``);
+    out.push(`  - Purpose: ${d.purpose}`);
+    out.push(`  - Credential: ${d.credentialSource}`);
+  }
   out.push('');
 
   for (const [id, sink] of sinkSets) {

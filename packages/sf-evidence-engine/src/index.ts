@@ -13,7 +13,7 @@
 // Archive reading — the only component permitted to assume the archive's on-disk layout
 // (SPEC.md §3.1, §5.1).
 export { ArchiveReader, type SourceSummary } from './archive/reader.js';
-export { resolveQueryFiles, type QueryFiles } from './archive/queryFiles.js';
+export { queryRefusal, resolveQueryFiles, type QueryFiles } from './archive/queryFiles.js';
 // The org id rule, so `query` can refuse a malformed --org-id as a usage error up front.
 export { isOrgId } from './sinks/layout.js';
 // The query views as data, and their compilation to DuckDB (design §5.5).
@@ -90,7 +90,29 @@ export { LocalSink } from './sinks/local.js';
 export { GitSink, type GitSinkOptions } from './sinks/git.js';
 // `--archive` / `--sink` resolution lives here, not in the CLI, so every plugin that takes
 // those flags (`collect`, `query`) resolves them identically.
-export { DEFAULT_ARCHIVE, resolveSink, resolveSinks, type SinkResolveOptions } from './sinks/resolve.js';
+export { DEFAULT_ARCHIVE, resolveSink, resolveSinks, type SinkResolveDeps, type SinkResolveOptions } from './sinks/resolve.js';
+
+// Config file and credential resolution (guided R2 setup). The engine never imports the
+// Cloudflare client: `S3Credentials` is structural, and only `init` talks to api.cloudflare.com.
+export {
+  configSearchPaths,
+  describeConfigChoice,
+  loadCommandSettings,
+  loadConfig,
+  resolveArchiveSettings,
+  userConfigPath,
+  writeConfig,
+  type ArchiveSettings,
+  type CommandSettings,
+  type EvidenceConfig,
+  type LoadedConfig,
+} from './config/config.js';
+export {
+  resolveS3Credentials,
+  type CredentialStore,
+  type S3CredentialSource,
+  type S3Credentials,
+} from './config/credentials.js';
 
 // Collection path, for hosts that write archives.
 export {

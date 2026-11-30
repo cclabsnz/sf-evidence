@@ -9,7 +9,7 @@ import type { Sink } from '../types/sink.js';
  * The recurring defect this module guards against is a report that claims more than the code
  * established. So a check that did not run says so, and a check that ran says only what it
  * observed: "writable" means `sink.init()` accepted the target (no file is created to find
- * out), and a signing key is "set", never "working".
+ * out; for s3, whose init is one list call, the row says "reachable" and nothing more), and a signing key is "set", never "working".
  */
 
 export type CheckLevel = 'ok' | 'warn' | 'fail';
@@ -32,7 +32,12 @@ export interface DoctorEnv {
   nodeVersion: string;
   /** Or the reason they could not be read; doctor reports that as a warning, not a crash. */
   versions: { plugin: string; engine: string } | { error: string };
-  sink: Sink;
+  /**
+   * The sink, or a function that resolves it. A function is called inside doctor, so a sink that
+   * cannot be resolved (an s3 sink with neither AWS_REGION nor AWS_ENDPOINT_URL_S3 set) becomes a
+   * failed archive row carrying the error as its remediation, instead of a crash.
+   */
+  sink: Sink | (() => Sink);
   /** Enables the chain-head check. */
   orgId?: string;
   /** Resolve a command on PATH to its location, or null. Must not run the command. */
@@ -44,6 +49,11 @@ export interface DoctorEnv {
    * Absent or empty means no such plugin answered, and doctor says the engine is not installed.
    */
   extraChecks?(): Promise<Check[]>;
+  /**
+   * The config file in effect: its path, or `null` with the places searched. Absent means the
+   * host did not look, and the row stays "not applicable".
+   */
+  configFile?: { path: string | null; searched?: string[] };
   /** The org's clock. Supplied only when an org was named; absent means skew was not measured. */
   orgNow?(): Promise<Date>;
   /**
@@ -64,11 +74,29 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 export async function runChecks(env: DoctorEnv): Promise<Check[]> {
   const checks: Check[] = [nodeCheck(env.nodeVersion), versionsCheck(env.versions)];
 
-  const archive = await archiveCheck(env.sink);
-  checks.push(archive, await chainHeadCheck(env.sink, env.orgId));
+  let sink: Sink | undefined;
+  try {
+    sink = typeof env.sink === 'function' ? env.sink() : env.sink;
+  } catch (err) {
+    checks.push(
+      {
+        name: 'Archive reachable',
+        level: 'fail',
+        detail: `the sink could not be set up: ${message(err).split('\n')[0]}`,
+        remediation: message(err),
+        checked: true,
+      },
+      { name: 'Chain head readable', level: 'ok', detail: 'not checked: the sink could not be set up', checked: false },
+    );
+  }
 
-  if (env.sink.id === 'git') {
-    checks.push(...(await gitChecks(env, archive.level === 'ok')));
+  if (sink) {
+    const archive = await archiveCheck(sink);
+    checks.push(archive, await chainHeadCheck(sink, env.orgId));
+
+    if (sink.id === 'git') {
+      checks.push(...(await gitChecks(env, archive.level === 'ok')));
+    }
   }
 
   checks.push(...(await queryEngineChecks(env)));
@@ -76,10 +104,31 @@ export async function runChecks(env: DoctorEnv): Promise<Check[]> {
   checks.push(await loginHistoryCheck(env));
 
   // Listed, never omitted: a reader must be able to tell "passed" from "never looked".
-  for (const name of ['DuckDB httpfs/azure extensions', 'Cloud credentials', 'Licence file', 'Config file']) {
-    checks.push({ name, level: 'ok', detail: NOT_APPLICABLE, checked: false });
-  }
+  checks.push({ name: 'DuckDB httpfs/azure extensions', level: 'ok', detail: NOT_APPLICABLE, checked: false });
+  checks.push({ name: 'Cloud credentials', level: 'ok', detail: cloudCredentialsDetail(sink), checked: false });
+  checks.push({ name: 'Licence file', level: 'ok', detail: NOT_APPLICABLE, checked: false });
+  checks.push(configFileCheck(env.configFile));
   return checks;
+}
+
+function configFileCheck(found: DoctorEnv['configFile']): Check {
+  if (found === undefined) return { name: 'Config file', level: 'ok', detail: NOT_APPLICABLE, checked: false };
+  const detail =
+    found.path !== null ? `using ${found.path}` : `none found (looked in ${(found.searched ?? []).join(', ')})`;
+  return { name: 'Config file', level: 'ok', detail, checked: true };
+}
+
+/**
+ * The s3 sink does use cloud credentials, so "not applicable" would be false for it. They are
+ * not checked on their own: the archive row's list call is the only use, and it reports failures.
+ * The source is the sink's own, read after that call has resolved it (env, keychain or chain).
+ */
+function cloudCredentialsDetail(sink: Sink | undefined): string {
+  if (sink === undefined) return 'not checked: the sink could not be set up';
+  if (sink.id === 's3') {
+    return `not checked separately; the archive row's list call uses ${sink.describe().credentialSource}`;
+  }
+  return NOT_APPLICABLE;
 }
 
 function nodeCheck(version: string): Check {
@@ -105,23 +154,44 @@ function versionsCheck(v: DoctorEnv['versions']): Check {
 }
 
 async function archiveCheck(sink: Sink): Promise<Check> {
+  // S3Sink.init is one list call: it proves the bucket exists and can be listed, not that it can
+  // be written, so the s3 row claims no more than that.
+  const s3 = sink.id === 's3';
+  const name = s3 ? 'Archive reachable' : 'Archive reachable and writable';
   try {
     await sink.init();
     return {
-      name: 'Archive reachable and writable',
+      name,
       level: 'ok',
-      detail: `${sink.id} sink accepted ${sink.describe().location} (checked without writing)`,
+      detail: s3
+        ? `s3 sink listed ${sink.describe().location} (one list call; write access not tested)`
+        : `${sink.id} sink accepted ${sink.describe().location} (checked without writing)`,
       checked: true,
     };
   } catch (err) {
+    const lines = message(err).split('\n');
     return {
-      name: 'Archive reachable and writable',
+      name,
       level: 'fail',
-      detail: message(err).split('\n')[0] ?? 'sink.init() failed',
-      remediation: 'Create the archive directory (or git repository) yourself, or pass --archive.',
+      detail: lines[0] ?? 'sink.init() failed',
+      remediation: s3 ? s3Remediation(lines) : 'Create the archive directory (or git repository) yourself, or pass --archive.',
       checked: true,
     };
   }
+}
+
+/**
+ * The sink's own instruction when it gave one (S3Sink's missing-bucket error carries the
+ * create-it-yourself command on its second line, C5), otherwise what to check for a bucket that
+ * exists but could not be listed.
+ */
+function s3Remediation(lines: string[]): string {
+  const rest = lines.slice(1).join('\n').trim();
+  if (rest !== '') return rest;
+  return (
+    'Check the bucket name in --archive, the endpoint (AWS_ENDPOINT_URL_S3 or AWS_REGION) and that ' +
+    'the credentials can list the bucket.'
+  );
 }
 
 async function chainHeadCheck(sink: Sink, orgId: string | undefined): Promise<Check> {

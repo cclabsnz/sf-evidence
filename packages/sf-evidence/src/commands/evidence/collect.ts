@@ -11,7 +11,8 @@ import {
 import { buildClients } from '../../lib/wire.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 import { resolveOrgId } from '@cclabsnz/sf-evidence-engine';
-import { DEFAULT_ARCHIVE, resolveSinks } from '@cclabsnz/sf-evidence-engine';
+import { resolveSinks } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { exitCodeFor } from '../../lib/flags.js';
 import { setExitCode } from '@cclabsnz/sf-evidence-engine';
 import type { SourceId } from '@cclabsnz/sf-evidence-engine';
@@ -21,14 +22,16 @@ export default class EvidenceCollect extends SfCommand<CollectResult> {
     'Extract Salesforce audit data to a hash-chained archive you own';
 
   public static readonly description = `Pulls Setup Audit Trail from the target org, normalises it, and appends it to a
-tamper-evident, hash-chained NDJSON archive on disk or in a git repository.
+tamper-evident, hash-chained NDJSON archive on disk, in a git repository, or in an S3 or R2
+bucket.
 
 Read-only: SOQL SELECT and REST GET only, no DML, no metadata deploys. Besides the
 collectors' own reads it issues GET /services/data/ on every run to read the org's clock, and
 GET /limits/ when a first run, --backfill or gap repair spans more than 7 days, to check
 the daily API budget.
-\`sf evidence explain\` lists every one. The only network destination is the org you are
-authenticated to.
+\`sf evidence explain\` lists every one. The network destinations are the org you are
+authenticated to and, with --sink s3, your bucket's endpoint and the AWS SDK's credential
+providers; \`sf evidence explain\` names each host.
 
 Salesforce deletes Setup Audit Trail entries after 180 days. The first run backfills the
 full available window; every run after that is idempotent and adds only what is new.`;
@@ -47,13 +50,15 @@ full available window; every run after that is idempotent and adds only what is 
       helpValue: 'audit-trail|login-history|limits',
     }),
     sink: Flags.string({
-      summary: 'Sinks to write to (comma-separated).',
-      default: 'local',
-      helpValue: 'local|git',
+      summary: 'Sinks to write to (comma-separated). Defaults to the config file, else local.',
+      helpValue: 'local|git|s3',
     }),
     archive: Flags.string({
-      summary: 'Archive root directory.',
-      default: DEFAULT_ARCHIVE,
+      summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.',
+    }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
     }),
     since: Flags.string({
       summary:
@@ -104,7 +109,8 @@ full available window; every run after that is idempotent and adds only what is 
     // Sinks first, and before any query: two canonical sinks on one archive root, or an
     // archive root that does not exist, are configuration errors this should refuse on
     // rather than discover halfway through a write.
-    const sinks = resolveSinks(flags.sink.split(','), flags.archive, { sign: flags.sign });
+    const settings = await commandSettings(this, flags);
+    const sinks = resolveSinks(settings.sink.split(','), settings.archive, { sign: flags.sign }, await sinkDeps(settings));
     for (const sink of sinks) await sink.init();
 
     // Pinned to the engine's API version: records and `explain` claim it, and an org's own

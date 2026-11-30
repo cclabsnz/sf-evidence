@@ -1,7 +1,8 @@
 import { SfCommand, Flags } from '@salesforce/sf-plugins-core';
 import { verifyChain, type VerifyReport } from '@cclabsnz/sf-evidence-engine';
 import { type AnchorMode } from '@cclabsnz/sf-evidence-engine';
-import { DEFAULT_ARCHIVE, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { setExitCode } from '@cclabsnz/sf-evidence-engine';
 import {
   ALGORITHM,
@@ -31,7 +32,8 @@ export default class EvidenceVerify extends SfCommand<VerifyReport | AlgorithmEx
 prev_manifest_hash. Verifies each referenced file's SHA-256; with --deep, re-hashes every
 record and recomputes the Merkle root.
 
-This command contacts no Salesforce org and no network.
+This command contacts no Salesforce org. With --sink s3 it reads from your bucket's endpoint and
+nowhere else, apart from the AWS SDK's credential providers (sf evidence explain lists them).
 
 A hash chain alone proves internal consistency only: whoever holds the archive can rewrite
 every link. Use --anchor git to additionally require that each manifest was committed to a
@@ -46,8 +48,12 @@ mode does and does not prove.`;
 
   public static readonly flags = {
     'org-id': Flags.string({ summary: 'Org id partition to verify.', required: false }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
-    sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
+    sink: Flags.string({ summary: 'Sink holding the archive. Defaults to the config file, else local.' }),
     anchor: Flags.string({
       summary: 'Anchor to evaluate.',
       options: ['none', 'git'],
@@ -84,9 +90,10 @@ mode does and does not prove.`;
       throw new Error('--org-id is required (or pass --explain-algorithm).');
     }
 
-    const sink = resolveSink(flags.sink, flags.archive, {
+    const settings = await commandSettings(this, flags);
+    const sink = resolveSink(settings.sink, settings.archive, {
       requireSigned: flags['require-signed'],
-    });
+    }, await sinkDeps(settings));
     await sink.init();
 
     const anchor = flags.anchor as AnchorMode;

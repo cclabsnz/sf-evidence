@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ORG_WRITE_RULES,
@@ -49,5 +50,12 @@ describe('product invariants', () => {
 
   it('C2: performs no direct fetch() — all org I/O funnels through the core clients', () => {
     expect(filesUsingFetch(SRC_DIR)).toEqual([]);
+  });
+
+  it('keeps the AWS SDK out of src/: object-store I/O goes through sf-core', () => {
+    const importers = collectSourceFiles(SRC_DIR).filter((f) =>
+      /from\s+['"]@aws-sdk\/|require\(\s*['"]@aws-sdk\/|import\(\s*['"]@aws-sdk\//.test(readFileSync(f, 'utf8')),
+    );
+    expect(importers).toEqual([]);
   });
 });

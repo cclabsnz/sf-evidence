@@ -8,7 +8,8 @@ import {
   type Check,
   type DoctorEnv,
 } from '@cclabsnz/sf-evidence-engine';
-import { API_VERSION, DEFAULT_ARCHIVE, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { API_VERSION, configSearchPaths, resolveSink } from '@cclabsnz/sf-evidence-engine';
+import { commandSettings, sinkDeps } from '../../lib/settings.js';
 import { gitConfig, readVersions, which } from '../../lib/doctorEnv.js';
 import { readOrgClock } from '../../lib/orgClock.js';
 
@@ -39,7 +40,9 @@ export default class EvidenceDoctor extends SfCommand<DoctorResult> {
 --target-org, and then only to read the org's clock and test read access to LoginHistory.
 
 It writes nothing. Archive writability is judged by asking the sink whether the target exists
-and is writable; no file is created to find out. Checks that do not apply to this release are
+and is writable; no file is created to find out. With --sink s3 it makes one list call to your
+bucket's endpoint, which shows the bucket exists and can be listed but does not test write
+access; the AWS SDK may also contact its credential providers (see sf evidence explain). Checks that do not apply to this release are
 listed as such, so a line reading "ok" never stands for something that was not looked at.
 
 Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
@@ -60,21 +63,32 @@ Exit codes: 0 all ok · 4 any warning · 1 any failure.`;
       helpValue: '<alias or username>',
     }),
     'org-id': Flags.string({ summary: 'Also read the chain head for this org id partition.' }),
-    archive: Flags.string({ summary: 'Archive root directory.', default: DEFAULT_ARCHIVE }),
-    sink: Flags.string({ summary: 'Sink holding the archive.', default: 'local' }),
+    archive: Flags.string({ summary: 'Archive root directory, or s3://<bucket>/<prefix> with --sink s3. Defaults to the config file, else ./sf-evidence-archive.' }),
+    config: Flags.string({
+      summary: 'Config file to use, instead of ./sf-evidence.yaml or the user config.',
+      helpValue: '<path>',
+    }),
+    sink: Flags.string({ summary: 'Sink holding the archive. Defaults to the config file, else local.' }),
   };
 
   public async run(): Promise<DoctorResult> {
     const { flags } = await this.parse(EvidenceDoctor);
     const target = flags['target-org'];
+    const settings = await commandSettings(this, flags);
+    const deps = await sinkDeps(settings);
 
     const checks = await runChecks({
       nodeVersion: process.version,
       versions: await readVersions(),
-      sink: resolveSink(flags.sink, flags.archive),
+      // A function, so a sink that cannot be resolved (s3 with no AWS_REGION or
+      // AWS_ENDPOINT_URL_S3) is a failed row with the reason, not a crash.
+      sink: () => resolveSink(settings.sink, settings.archive, {}, deps),
       orgId: flags['org-id'],
       which,
-      gitConfig: (key) => gitConfig(flags.archive, key),
+      gitConfig: (key) => gitConfig(settings.archive, key),
+      configFile: settings.loaded
+        ? { path: settings.loaded.path }
+        : { path: null, searched: configSearchPaths(process.env, process.cwd(), process.platform) },
       extraChecks: () => this.hookChecks(),
       orgNow: target ? () => this.orgClock(target) : undefined,
       probeLoginHistory: target ? () => this.probeLoginHistory(target) : undefined,

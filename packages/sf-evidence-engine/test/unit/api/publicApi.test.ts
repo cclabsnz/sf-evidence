@@ -27,13 +27,16 @@ const COLLECTION_PATH = [
 ];
 
 /** Read-only record-file resolution, view definitions and the DuckDB view compiler behind `query`. */
-const QUERY = ['VIEWS', 'compileDuckdbViews', 'isOrgId', 'resolveQueryFiles'];
+const QUERY = ['VIEWS', 'compileDuckdbViews', 'isOrgId', 'queryRefusal', 'resolveQueryFiles'];
 
 /** `--archive` / `--sink` resolution shared by every plugin that takes those flags. */
 const SINK_RESOLUTION = ['DEFAULT_ARCHIVE', 'resolveSink', 'resolveSinks'];
 
+/** Config file discovery and s3 credential resolution shared by every command. */
+const CONFIG = ['configSearchPaths', 'describeConfigChoice', 'loadCommandSettings', 'loadConfig', 'resolveArchiveSettings', 'resolveS3Credentials', 'userConfigPath', 'writeConfig'];
+
 describe('engine public API', () => {
   it('exports the CLI surface, the status assessment and the collection path, and nothing else', () => {
-    expect(Object.keys(api).sort()).toEqual([...CLI_SURFACE, ...STATUS_ASSESSMENT, ...COLLECTION_PATH, ...DIAGNOSTICS, ...QUERY, ...SINK_RESOLUTION].sort());
+    expect(Object.keys(api).sort()).toEqual([...CLI_SURFACE, ...STATUS_ASSESSMENT, ...COLLECTION_PATH, ...DIAGNOSTICS, ...QUERY, ...SINK_RESOLUTION, ...CONFIG].sort());
   });
 });

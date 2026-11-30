@@ -236,6 +236,26 @@ describe('sf evidence commands', () => {
       expect(result.ok).toBe(process.exitCode === undefined);
     });
 
+    it('doctor --sink s3 with no AWS environment is a failed row naming the variables, not a throw', async () => {
+      const vars = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL'];
+      const saved = vars.map((k) => [k, process.env[k]] as const);
+      for (const k of vars) delete process.env[k];
+      try {
+        const result = await capture(new EvidenceDoctor(['--sink', 's3', '--archive', 's3://b/p'], config)).run();
+        const row = result.checks.find((c) => c.name === 'Archive reachable');
+        expect(row).toMatchObject({ level: 'fail' });
+        expect(row!.remediation).toMatch(/AWS_REGION/);
+        expect(row!.remediation).toMatch(/AWS_ENDPOINT_URL_S3/);
+        expect(result.ok).toBe(false);
+        expect(process.exitCode).toBe(EXIT.ERROR);
+      } finally {
+        for (const [k, v] of saved) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      }
+    });
+
     it('doctor runs the doctor-checks hook', async () => {
       const row = { name: 'Query engine', level: 'ok', detail: 'DuckDB v1.5.6 (in-process, sandboxed)', checked: true };
       const runHook = jest.spyOn(config, 'runHook').mockResolvedValue({
@@ -389,6 +409,14 @@ describe('sf evidence commands', () => {
       expect(out()).toContain('NETWORK DESTINATIONS');
       expect(out()).toContain('WHAT THIS PLUGIN DOES NOT DO');
       expect(result.destinations).toHaveLength(1);
+      // api.cloudflare.com appears only under the init-only heading, after NETWORK DESTINATIONS.
+      const text = out();
+      const initOnly = text.indexOf('NETWORK DESTINATIONS, DURING INIT ONLY');
+      expect(initOnly).toBeGreaterThan(text.indexOf('NETWORK DESTINATIONS'));
+      expect(text.indexOf('api.cloudflare.com')).toBeGreaterThan(initOnly);
+      expect(text.indexOf('api.cloudflare.com')).toBeLessThan(text.indexOf('WHAT THIS PLUGIN DOES NOT DO'));
+      expect(text.slice(0, initOnly)).not.toContain('api.cloudflare.com');
+      expect(result.initOnlyDestinations[0]).toMatchObject({ host: 'api.cloudflare.com' });
       expect(process.exitCode).toBeUndefined();
     });
 
@@ -401,6 +429,36 @@ describe('sf evidence commands', () => {
         expect(line).not.toContain('(git repository');
       }
       expect(out()).toContain('No git push is performed.');
+    });
+
+    describe('--sink s3', () => {
+      const vars = ['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ENDPOINT_URL_S3', 'AWS_ENDPOINT_URL'];
+      let saved: Array<readonly [string, string | undefined]>;
+      beforeEach(() => {
+        saved = vars.map((k) => [k, process.env[k]] as const);
+        for (const k of vars) delete process.env[k];
+      });
+      afterEach(() => {
+        for (const [k, v] of saved) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
+      });
+
+      it('needs the AWS environment, and says so in sf-core\'s words', async () => {
+        const cmd = capture(new EvidenceExplain(['--sink', 's3', '--archive', 's3://mybucket/p'], config));
+        await expect(cmd.run()).rejects.toThrow(
+          'Set AWS_REGION (for AWS S3) or AWS_ENDPOINT_URL_S3 (for R2 or another S3-compatible service).',
+        );
+      });
+
+      it('prints the virtual-hosted AWS host and the instance-metadata endpoint over http', async () => {
+        process.env.AWS_REGION = 'ap-southeast-2';
+        await capture(new EvidenceExplain(['--sink', 's3', '--archive', 's3://mybucket/p'], config)).run();
+        expect(out()).toContain('https://mybucket.s3.ap-southeast-2.amazonaws.com');
+        expect(out()).toContain('http://169.254.169.254');
+        expect(out()).not.toMatch(/https:\/\/s3\.ap-southeast-2/);
+      });
     });
   });
 
@@ -416,7 +474,8 @@ describe('sf evidence commands', () => {
       const cmd = new EvidenceCollect(['--sink', 'local,git', '--archive', root], config);
       expect(cmd).toBeInstanceOf(EvidenceCollect);
       // resolveSinks is the guard; the command wires --sink straight into it.
-      expect(EvidenceCollect.flags.sink.default).toBe('local');
+      // No flag default: an absent --sink is resolved from the config file, else 'local'.
+      expect(EvidenceCollect.flags.sink.default).toBeUndefined();
       expect(EvidenceCollect.flags.source.default).toBe('audit-trail,login-history');
       expect(EvidenceCollect.flags.sign).toBeDefined();
     });
@@ -581,6 +640,62 @@ describe('sf evidence commands', () => {
       const cmd = capture(new EvidenceExplain(['--archive', root], config));
       await cmd.run();
       expect(process.exitCode).toBeUndefined();
+    });
+  });
+  describe('config file', () => {
+    async function configAt(body: string): Promise<string> {
+      const file = join(root, 'cfg.yaml');
+      await writeFile(file, body);
+      return file;
+    }
+
+    it('names the config it used, through this.log', async () => {
+      const file = await configAt(`sink: local\narchive: ${root}\n`);
+      await capture(new EvidenceExplain(['--config', file], config)).run();
+      expect(logged[0]).toBe(`using config ${file}: local archive ${root}`);
+    });
+
+    it('says so when there is no config, and --sink given prints no notice', async () => {
+      const empty = await mkdtemp(join(tmpdir(), 'sf-evidence-nocfg-'));
+      const prev = { cwd: process.cwd(), xdg: process.env.XDG_CONFIG_HOME };
+      process.chdir(empty);
+      process.env.XDG_CONFIG_HOME = join(empty, 'xdg');
+      try {
+        await capture(new EvidenceExplain([], config)).run();
+        expect(logged[0]).toBe('no config: local archive at ./sf-evidence-archive');
+        logged.length = 0;
+        await capture(new EvidenceExplain(['--sink', 'local'], config)).run();
+        expect(logged[0]).toBe('QUERIES');
+      } finally {
+        process.chdir(prev.cwd);
+        if (prev.xdg === undefined) delete process.env.XDG_CONFIG_HOME;
+        else process.env.XDG_CONFIG_HOME = prev.xdg;
+        await rm(empty, { recursive: true, force: true });
+      }
+    });
+
+    it('prints no notice under --json', async () => {
+      const file = await configAt(`sink: local\narchive: ${root}\n`);
+      const cmd = capture(new EvidenceExplain(['--config', file], config));
+      (cmd as unknown as { jsonEnabled: () => boolean }).jsonEnabled = () => true;
+      await cmd.run();
+      expect(out()).not.toContain('using config');
+    });
+
+    it('a --config path that does not exist is a usage error naming it', async () => {
+      const cmd = capture(new EvidenceExplain(['--config', join(root, 'missing.yaml')], config));
+      await expect(cmd.run()).rejects.toMatchObject({
+        message: expect.stringContaining('missing.yaml'),
+        exitCode: EXIT.USAGE,
+      });
+    });
+
+    it('--sink local does not inherit an s3 config archive: the default local archive is used', async () => {
+      const file = await configAt('sink: s3\narchive: s3://b/p\n');
+      // Inheriting s3://b/p would make resolveSink('local', …) throw "needs --sink s3".
+      await capture(new EvidenceExplain(['--config', file, '--sink', 'local'], config)).run();
+      expect(out()).toContain('sf-evidence-archive');
+      expect(out()).not.toContain('s3://b/p');
     });
   });
 });

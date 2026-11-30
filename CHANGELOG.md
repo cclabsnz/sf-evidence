@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-11-30)
 
 - New sink, `s3`: store the archive on Cloudflare R2 or any S3-compatible bucket with
   `--sink s3 --archive s3://<bucket>[/<prefix>]`, on `collect`, `verify`, `status`, `doctor`
